@@ -230,9 +230,9 @@ export default function App() {
             style={{
               height: 44,
               width: 'auto',
-              background: '#0b1320',
-              padding: '5px 10px',
-              borderRadius: 8,
+              background: '#ffffff',
+              padding: '4px 8px',
+              borderRadius: 6,
               display: 'block'
             }}
           />

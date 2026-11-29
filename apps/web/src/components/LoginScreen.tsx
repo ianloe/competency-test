@@ -106,8 +106,8 @@ export default function LoginScreen({ onSuccess }: Props) {
         <div className="card">
           <div
             style={{
-              background: '#0b1320',
-              padding: '12px 16px',
+              background: '#ffffff',
+              padding: '8px 12px',
               borderRadius: 8,
               marginBottom: 14,
               textAlign: 'center'
