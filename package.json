@@ -1,0 +1,18 @@
+{
+  "name": "dt-competency-platform",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "packages/shared",
+    "apps/api",
+    "apps/web"
+  ],
+  "scripts": {
+    "dev:api": "npm --workspace=apps/api run dev",
+    "dev:web": "npm --workspace=apps/web run dev",
+    "build": "npm --workspace=packages/shared run build && npm --workspace=apps/api run build && npm --workspace=apps/web run build",
+    "test": "npm --workspace=apps/api run test",
+    "migrate": "npm --workspace=apps/api run migrate",
+    "seed": "npm --workspace=apps/api run seed"
+  }
+}
