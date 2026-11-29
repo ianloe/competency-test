@@ -1,6 +1,7 @@
 import { getPool, closePool } from './pool.js';
 import { hashPassword } from '../services/authCrypto.js';
 import { CORE_COMPETENCIES, VERTICAL_ROLES, DEV_USERS } from './seedData.js';
+import { DOMAIN_ROLES } from './seedDomainRoles.js';
 import { CORE_DRAFT_QUESTIONS } from './seedQuestionsCore.js';
 import { FDE_DRAFT_QUESTIONS } from './seedQuestionsFde.js';
 import { DATA_ENG_DRAFT_QUESTIONS } from './seedQuestionsDataEng.js';
@@ -8,6 +9,7 @@ import { AI_PLATFORM_DRAFT_QUESTIONS } from './seedQuestionsAiPlatform.js';
 import { AI_GOV_DRAFT_QUESTIONS } from './seedQuestionsAiGov.js';
 import { BIGQUERY_DRAFT_QUESTIONS } from './seedQuestionsBigQuery.js';
 import { DATA_GOV_DRAFT_QUESTIONS } from './seedQuestionsDataGov.js';
+import { DOMAIN_DRAFT_QUESTIONS } from './seedQuestionsDomain.js';
 
 export async function runSeed(): Promise<void> {
   const pool = getPool();
@@ -64,9 +66,13 @@ export async function runSeed(): Promise<void> {
       }
     }
 
-    // 3. Seed Vertical Roles, Vertical Competencies, Indicators & DRAFT Target Levels
+    // 3. Seed Vertical Roles (Digital & Technology + Business Domains)
+    const allSeedRoles = [
+      ...VERTICAL_ROLES.map((r) => ({ ...r, category: 'Digital & Technology' })),
+      ...DOMAIN_ROLES
+    ];
     const roleIds: Record<string, string> = {};
-    for (const role of VERTICAL_ROLES) {
+    for (const role of allSeedRoles) {
       const existingRole = await client.query<{ id: string }>(
         'SELECT id FROM roles WHERE slug = $1',
         [role.slug]
@@ -74,10 +80,10 @@ export async function runSeed(): Promise<void> {
       let roleId: string;
       if (existingRole.rows.length === 0) {
         const res = await client.query<{ id: string }>(
-          `INSERT INTO roles (slug, name, description, is_critical)
-           VALUES ($1, $2, $3, $4)
+          `INSERT INTO roles (slug, name, category, description, is_critical)
+           VALUES ($1, $2, $3, $4, $5)
            RETURNING id`,
-          [role.slug, role.name, role.description, role.isCritical]
+          [role.slug, role.name, role.category, role.description, role.isCritical]
         );
         roleId = res.rows[0].id;
       } else {
@@ -197,7 +203,12 @@ export async function runSeed(): Promise<void> {
       { label: 'AI Platform Engineer', roleSlug: 'ai-platform-engineer', questions: AI_PLATFORM_DRAFT_QUESTIONS },
       { label: 'AI Governance', roleSlug: 'ai-governance', questions: AI_GOV_DRAFT_QUESTIONS },
       { label: 'Data Lake Engineer (BigQuery)', roleSlug: 'data-lake-engineer-bigquery', questions: BIGQUERY_DRAFT_QUESTIONS },
-      { label: 'Data Governance', roleSlug: 'data-governance', questions: DATA_GOV_DRAFT_QUESTIONS }
+      { label: 'Data Governance', roleSlug: 'data-governance', questions: DATA_GOV_DRAFT_QUESTIONS },
+      ...DOMAIN_ROLES.map((dr) => ({
+        label: dr.name,
+        roleSlug: dr.slug,
+        questions: DOMAIN_DRAFT_QUESTIONS.filter((q) => q.roleSlug === dr.slug)
+      }))
     ];
     const authorId = userIds['mei.ling@example.org'] ?? null;
 

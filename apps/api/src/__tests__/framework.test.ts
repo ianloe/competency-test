@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { CORE_COMPETENCIES, VERTICAL_ROLES } from '../db/seedData.js';
+import { DOMAIN_ROLES } from '../db/seedDomainRoles.js';
 import { NON_PUNITIVE_NOTICE, PROFICIENCY_LEVELS } from '@competency/shared';
 
 describe('Phase 1 Competency Framework Seed & Standards', () => {
@@ -13,10 +14,11 @@ describe('Phase 1 Competency Framework Seed & Standards', () => {
     }
   });
 
-  it('defines 6 vertical roles each with 6 competencies and core targets', () => {
+  it('defines 6 D&T vertical roles and 6 Business Domain roles with behavioural indicators', () => {
     expect(VERTICAL_ROLES).toHaveLength(6);
-    for (const role of VERTICAL_ROLES) {
-      expect(role.verticalCompetencies).toHaveLength(6);
+    expect(DOMAIN_ROLES).toHaveLength(6);
+    for (const role of [...VERTICAL_ROLES, ...DOMAIN_ROLES]) {
+      expect(role.verticalCompetencies.length).toBeGreaterThanOrEqual(5);
       for (const core of CORE_COMPETENCIES) {
         expect(role.coreTargets[core.slug]).toBeGreaterThanOrEqual(0);
         expect(role.coreTargets[core.slug]).toBeLessThanOrEqual(4);
@@ -34,6 +36,7 @@ describe('Phase 1 Competency Framework Seed & Standards', () => {
     const serialised = JSON.stringify({
       CORE_COMPETENCIES,
       VERTICAL_ROLES,
+      DOMAIN_ROLES,
       NON_PUNITIVE_NOTICE,
       PROFICIENCY_LEVELS
     });

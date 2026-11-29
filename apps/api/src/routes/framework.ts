@@ -57,10 +57,11 @@ export async function registerFrameworkRoutes(app: FastifyInstance): Promise<voi
       id: string;
       slug: string;
       name: string;
+      category: string;
       description: string;
       is_critical: boolean;
       is_active: boolean;
-    }>('SELECT id, slug, name, description, is_critical, is_active FROM roles ORDER BY name ASC');
+    }>('SELECT id, slug, name, category, description, is_critical, is_active FROM roles ORDER BY category ASC, name ASC');
 
     const compRes = await pool.query<{
       id: string;
@@ -124,6 +125,7 @@ export async function registerFrameworkRoutes(app: FastifyInstance): Promise<voi
         id: r.id,
         slug: r.slug,
         name: r.name,
+        category: r.category,
         description: r.description,
         isCritical: r.is_critical,
         isActive: r.is_active
@@ -164,13 +166,13 @@ export async function registerFrameworkRoutes(app: FastifyInstance): Promise<voi
     }
 
     const pool = getPool();
-    const { slug, name, description, isCritical, isActive } = parsed.data;
+    const { slug, name, category, description, isCritical, isActive } = parsed.data;
     try {
       const res = await pool.query(
-        `INSERT INTO roles (slug, name, description, is_critical, is_active)
-         VALUES ($1, $2, $3, $4, $5)
-         RETURNING id, slug, name, description, is_critical, is_active`,
-        [slug, name, description, isCritical, isActive]
+        `INSERT INTO roles (slug, name, category, description, is_critical, is_active)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         RETURNING id, slug, name, category, description, is_critical, is_active`,
+        [slug, name, category, description, isCritical, isActive]
       );
       const created = res.rows[0];
       await recordAudit(request.currentUser!.id, 'role.create', 'role', created.id, null, created);
@@ -178,6 +180,7 @@ export async function registerFrameworkRoutes(app: FastifyInstance): Promise<voi
         id: created.id,
         slug: created.slug,
         name: created.name,
+        category: created.category,
         description: created.description,
         isCritical: created.is_critical,
         isActive: created.is_active
@@ -210,15 +213,17 @@ export async function registerFrameworkRoutes(app: FastifyInstance): Promise<voi
       `UPDATE roles
        SET slug = COALESCE($1, slug),
            name = COALESCE($2, name),
-           description = COALESCE($3, description),
-           is_critical = COALESCE($4, is_critical),
-           is_active = COALESCE($5, is_active),
+           category = COALESCE($3, category),
+           description = COALESCE($4, description),
+           is_critical = COALESCE($5, is_critical),
+           is_active = COALESCE($6, is_active),
            updated_at = NOW()
-       WHERE id = $6
-       RETURNING id, slug, name, description, is_critical, is_active`,
+       WHERE id = $7
+       RETURNING id, slug, name, category, description, is_critical, is_active`,
       [
         parsed.data.slug ?? null,
         parsed.data.name ?? null,
+        parsed.data.category ?? null,
         parsed.data.description ?? null,
         parsed.data.isCritical ?? null,
         parsed.data.isActive ?? null,
@@ -231,6 +236,7 @@ export async function registerFrameworkRoutes(app: FastifyInstance): Promise<voi
       id: updated.id,
       slug: updated.slug,
       name: updated.name,
+      category: updated.category,
       description: updated.description,
       isCritical: updated.is_critical,
       isActive: updated.is_active

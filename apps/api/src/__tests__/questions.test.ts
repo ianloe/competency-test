@@ -6,9 +6,10 @@ import { AI_PLATFORM_DRAFT_QUESTIONS } from '../db/seedQuestionsAiPlatform.js';
 import { AI_GOV_DRAFT_QUESTIONS } from '../db/seedQuestionsAiGov.js';
 import { BIGQUERY_DRAFT_QUESTIONS } from '../db/seedQuestionsBigQuery.js';
 import { DATA_GOV_DRAFT_QUESTIONS } from '../db/seedQuestionsDataGov.js';
+import { DOMAIN_DRAFT_QUESTIONS } from '../db/seedQuestionsDomain.js';
 import { CORE_COMPETENCIES, VERTICAL_ROLES } from '../db/seedData.js';
 
-describe('Phase 2 & 7 Draft Question Bank Seed', () => {
+describe('Phase 2, 7 & Business Domain Draft Question Bank Seed', () => {
   const all = [
     ...CORE_DRAFT_QUESTIONS,
     ...FDE_DRAFT_QUESTIONS,
@@ -16,10 +17,11 @@ describe('Phase 2 & 7 Draft Question Bank Seed', () => {
     ...AI_PLATFORM_DRAFT_QUESTIONS,
     ...AI_GOV_DRAFT_QUESTIONS,
     ...BIGQUERY_DRAFT_QUESTIONS,
-    ...DATA_GOV_DRAFT_QUESTIONS
+    ...DATA_GOV_DRAFT_QUESTIONS,
+    ...DOMAIN_DRAFT_QUESTIONS
   ];
 
-  it('contains 80 Core and 62 questions for each of the 6 Vertical roles (452 total)', () => {
+  it('contains 80 Core, 62x6 D&T Vertical and 312 Business Domain draft questions (764 total)', () => {
     expect(CORE_DRAFT_QUESTIONS).toHaveLength(80);
     expect(FDE_DRAFT_QUESTIONS).toHaveLength(62);
     expect(DATA_ENG_DRAFT_QUESTIONS).toHaveLength(62);
@@ -27,7 +29,8 @@ describe('Phase 2 & 7 Draft Question Bank Seed', () => {
     expect(AI_GOV_DRAFT_QUESTIONS).toHaveLength(62);
     expect(BIGQUERY_DRAFT_QUESTIONS).toHaveLength(62);
     expect(DATA_GOV_DRAFT_QUESTIONS).toHaveLength(62);
-    expect(all).toHaveLength(452);
+    expect(DOMAIN_DRAFT_QUESTIONS).toHaveLength(312);
+    expect(all).toHaveLength(764);
   });
 
   it('has 4 Level 1, 4 Level 2 and 2 Level 3 objective questions per competency', () => {

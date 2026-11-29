@@ -101,6 +101,7 @@ export interface QuestionDto {
 export const RoleInputSchema = z.object({
   slug: z.string().min(2).max(64).regex(/^[a-z0-9-]+$/),
   name: z.string().min(2).max(120),
+  category: z.string().min(2).max(80).default('Digital & Technology'),
   description: z.string().max(1000).default(''),
   isCritical: z.boolean().default(false),
   isActive: z.boolean().default(true)
@@ -142,6 +143,7 @@ export interface RoleDto {
   id: string;
   slug: string;
   name: string;
+  category: string;
   description: string;
   isCritical: boolean;
   isActive: boolean;

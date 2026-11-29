@@ -64,12 +64,14 @@ export default function App() {
   const [reportAssignmentId, setReportAssignmentId] = useState<string | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [selectedRoleId, setSelectedRoleId] = useState<string>('');
+  const [roleCategoryFilter, setRoleCategoryFilter] = useState<string>('');
   const [statusMsg, setStatusMsg] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string>('');
 
   // New Role form state
   const [newRoleName, setNewRoleName] = useState('');
   const [newRoleSlug, setNewRoleSlug] = useState('');
+  const [newRoleCategory, setNewRoleCategory] = useState('Business Domains');
   const [newRoleDesc, setNewRoleDesc] = useState('');
   const [newRoleCritical, setNewRoleCritical] = useState(false);
   const [aiModelInput, setAiModelInput] = useState('');
@@ -156,6 +158,7 @@ export default function App() {
         body: JSON.stringify({
           name: newRoleName,
           slug: newRoleSlug,
+          category: newRoleCategory,
           description: newRoleDesc,
           isCritical: newRoleCritical,
           isActive: true
@@ -573,20 +576,46 @@ export default function App() {
         {activeTab === 'vertical' && framework && (
           <section aria-label="Vertical role competencies">
             <div className="card">
-              <label htmlFor="role-select">Select Job Role</label>
-              <select
-                id="role-select"
-                value={selectedRoleId}
-                onChange={(e) => setSelectedRoleId(e.target.value)}
-              >
-                {framework.roles.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name} {r.isCritical ? '(Critical Role)' : ''}
-                  </option>
-                ))}
-              </select>
+              <div className="grid-2">
+                <div>
+                  <label htmlFor="role-cat-filter">Category</label>
+                  <select
+                    id="role-cat-filter"
+                    value={roleCategoryFilter}
+                    onChange={(e) => {
+                      const cat = e.target.value;
+                      setRoleCategoryFilter(cat);
+                      const first = framework.roles.find((r) => !cat || r.category === cat);
+                      if (first) setSelectedRoleId(first.id);
+                    }}
+                  >
+                    <option value="">All Categories ({framework.roles.length})</option>
+                    <option value="Digital & Technology">Digital &amp; Technology</option>
+                    <option value="Business Domains">Business Domains</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="role-select">Select Job Role</label>
+                  <select
+                    id="role-select"
+                    value={selectedRoleId}
+                    onChange={(e) => setSelectedRoleId(e.target.value)}
+                  >
+                    {framework.roles
+                      .filter((r) => !roleCategoryFilter || r.category === roleCategoryFilter)
+                      .map((r) => (
+                        <option key={r.id} value={r.id}>
+                          [{r.category}] {r.name} {r.isCritical ? '(Critical Role)' : ''}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              </div>
               {framework.roles.find((r) => r.id === selectedRoleId) && (
                 <p style={{ marginBottom: 0, color: 'var(--text-muted)' }}>
+                  <span className="badge" style={{ marginRight: 8 }}>
+                    {framework.roles.find((r) => r.id === selectedRoleId)?.category}
+                  </span>
                   {framework.roles.find((r) => r.id === selectedRoleId)?.description}
                 </p>
               )}
@@ -706,6 +735,17 @@ export default function App() {
                     value={newRoleSlug}
                     onChange={(e) => setNewRoleSlug(e.target.value)}
                   />
+                </div>
+                <div>
+                  <label htmlFor="new-role-cat">Category</label>
+                  <select
+                    id="new-role-cat"
+                    value={newRoleCategory}
+                    onChange={(e) => setNewRoleCategory(e.target.value)}
+                  >
+                    <option value="Digital & Technology">Digital &amp; Technology</option>
+                    <option value="Business Domains">Business Domains</option>
+                  </select>
                 </div>
                 <div>
                   <label htmlFor="new-role-desc">Description</label>
