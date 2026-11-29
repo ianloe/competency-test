@@ -224,6 +224,18 @@ export default function App() {
           >
             {mobileMenuOpen ? 'Close Menu' : 'Menu'}
           </button>
+          <img
+            src="/logo.png"
+            alt="Tactics Solutions Competency Test"
+            style={{
+              height: 44,
+              width: 'auto',
+              background: '#0b1320',
+              padding: '5px 10px',
+              borderRadius: 8,
+              display: 'block'
+            }}
+          />
           <div>
             <h1 className="app-title">Digital &amp; Technology Competency Assessment Platform</h1>
             <p className="app-subtitle">

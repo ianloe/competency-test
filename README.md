@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="apps/web/public/logo.png" alt="Tactics Solutions Competency Test" width="380" />
+</p>
+
 # Digital & Technology Competency Assessment Platform
 
 Self-hosted via Docker Compose (Node.js, TypeScript, React, PostgreSQL 16).

@@ -104,6 +104,21 @@ export default function LoginScreen({ onSuccess }: Props) {
     >
       <main style={{ width: '100%', maxWidth: 440 }}>
         <div className="card">
+          <div
+            style={{
+              background: '#0b1320',
+              padding: '12px 16px',
+              borderRadius: 8,
+              marginBottom: 14,
+              textAlign: 'center'
+            }}
+          >
+            <img
+              src="/logo.png"
+              alt="Tactics Solutions Competency Test"
+              style={{ maxWidth: '100%', height: 56, width: 'auto', display: 'inline-block' }}
+            />
+          </div>
           <h1 className="app-title" style={{ marginBottom: 4 }}>
             D&amp;T Competency Platform
           </h1>
