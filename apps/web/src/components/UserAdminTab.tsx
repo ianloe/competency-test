@@ -47,6 +47,7 @@ export default function UserAdminTab({ apiFetch, roles }: Props) {
   const [email, setEmail] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [staffCode, setStaffCode] = useState('');
+  const [tempPassword, setTempPassword] = useState('');
   const [deptFn, setDeptFn] = useState('Platform & AI Engineering');
   const [primaryRoleId, setPrimaryRoleId] = useState('');
   const [secondaryRoleId, setSecondaryRoleId] = useState('');
@@ -104,6 +105,7 @@ export default function UserAdminTab({ apiFetch, roles }: Props) {
           email,
           displayName,
           staffCode: staffCode || null,
+          ...(tempPassword.trim() ? { password: tempPassword } : {}),
           departmentFunction: deptFn,
           primaryRoleId: primaryRoleId || null,
           secondaryRoleId: secondaryRoleId || null,
@@ -114,6 +116,7 @@ export default function UserAdminTab({ apiFetch, roles }: Props) {
       setEmail('');
       setDisplayName('');
       setStaffCode('');
+      setTempPassword('');
       setPrimaryRoleId('');
       setSecondaryRoleId('');
       setManagerId('');
@@ -258,6 +261,17 @@ export default function UserAdminTab({ apiFetch, roles }: Props) {
                 required
                 value={deptFn}
                 onChange={(e) => setDeptFn(e.target.value)}
+              />
+            </div>
+            <div>
+              <label htmlFor="u-temp-pw">Temporary Password (Password Mode)</label>
+              <input
+                id="u-temp-pw"
+                type="password"
+                minLength={8}
+                placeholder="Minimum 8 characters (user must change on first login)"
+                value={tempPassword}
+                onChange={(e) => setTempPassword(e.target.value)}
               />
             </div>
             <div>
