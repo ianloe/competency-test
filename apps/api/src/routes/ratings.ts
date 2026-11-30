@@ -345,22 +345,66 @@ export async function registerRatingRoutes(app: FastifyInstance): Promise<void> 
   app.post('/api/evaluations/level4/:id/approve', async (request, reply) => {
     if (!requireAnyRole(['manager', 'sme_reviewer', 'admin'], request, reply)) return;
     const { id } = request.params as { id: string };
-    const { decision, notes = '' } = (request.body || {}) as { decision?: 'approved' | 'rejected'; notes?: string };
+    if (!z.string().uuid().safeParse(id).success) {
+      return reply.code(400).send({ error: 'Invalid Level 4 validation ID.' });
+    }
+    const parsed = z
+      .object({
+        decision: z.enum(['approved', 'rejected']),
+        notes: z.string().max(2000).optional().default('')
+      })
+      .strict()
+      .safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'Invalid sign-off payload.' });
+    }
+    const { decision, notes } = parsed.data;
     const pool = getPool();
 
-    const rowRes = await pool.query('SELECT * FROM level4_validations WHERE id = $1', [id]);
+    const rowRes = await pool.query<{
+      id: string;
+      assignment_id: string;
+      competency_id: string;
+      status: string;
+      manager_id: string | null;
+      manager_approved_at: string | null;
+      reviewer_id: string | null;
+      reviewer_approved_at: string | null;
+      staff_user_id: string;
+      staff_manager_id: string | null;
+    }>(
+      `SELECT l4.id, l4.assignment_id, l4.competency_id, l4.status,
+              l4.manager_id, l4.manager_approved_at,
+              l4.reviewer_id, l4.reviewer_approved_at,
+              a.user_id AS staff_user_id,
+              u.manager_id AS staff_manager_id
+       FROM level4_validations l4
+       JOIN assessment_assignments a ON a.id = l4.assignment_id
+       JOIN users u ON u.id = a.user_id
+       WHERE l4.id = $1`,
+      [id]
+    );
     if (rowRes.rows.length === 0) return reply.code(404).send({ error: 'Level 4 validation not found.' });
     const row = rowRes.rows[0];
 
-    const roles = request.currentUser!.accessRoles;
+    const actor = request.currentUser!;
+    if (row.staff_user_id === actor.id) {
+      return reply.code(403).send({ error: 'You cannot approve or reject your own Level 4 validation.' });
+    }
+
+    const roles = actor.accessRoles;
+    const isDirectManager = roles.includes('manager') && row.staff_manager_id === actor.id;
     const isReviewer = roles.includes('sme_reviewer') || roles.includes('admin');
-    const isManager = roles.includes('manager');
+    if (!isDirectManager && !isReviewer) {
+      return reply.code(403).send({ error: 'Only the direct manager or an SME reviewer/admin may sign off.' });
+    }
 
     if (decision === 'rejected') {
       await pool.query(
         `UPDATE level4_validations SET status = 'rejected', decision_notes = $1 WHERE id = $2`,
         [notes, id]
       );
+      await recordAudit(actor.id, 'level4.validate', 'level4_validation', id, row, { status: 'rejected' });
       return { status: 'rejected' };
     }
 
@@ -369,13 +413,21 @@ export async function registerRatingRoutes(app: FastifyInstance): Promise<void> 
     let revAt = row.reviewer_approved_at;
     let revId = row.reviewer_id;
 
-    if (isManager && !mgrAt) {
+    let signedOff = false;
+    if (isDirectManager && !mgrAt && revId !== actor.id) {
       mgrAt = new Date().toISOString();
-      mgrId = request.currentUser!.id;
-    }
-    if (isReviewer && !revAt) {
+      mgrId = actor.id;
+      signedOff = true;
+    } else if (isReviewer && !revAt && mgrId !== actor.id) {
       revAt = new Date().toISOString();
-      revId = request.currentUser!.id;
+      revId = actor.id;
+      signedOff = true;
+    }
+
+    if (!signedOff) {
+      return reply.code(403).send({
+        error: 'The same user cannot provide both manager and reviewer sign-off, or your side is already approved.'
+      });
     }
 
     const newStatus = mgrAt && revAt ? 'approved' : 'pending';
@@ -388,7 +440,7 @@ export async function registerRatingRoutes(app: FastifyInstance): Promise<void> 
       [mgrId, mgrAt, revId, revAt, newStatus, notes, id]
     );
 
-    await recordAudit(request.currentUser!.id, 'level4.validate', 'level4_validation', id, row, {
+    await recordAudit(actor.id, 'level4.validate', 'level4_validation', id, row, {
       status: newStatus
     });
     return { status: newStatus, managerApproved: Boolean(mgrAt), reviewerApproved: Boolean(revAt) };
