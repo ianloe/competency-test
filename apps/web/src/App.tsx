@@ -16,6 +16,7 @@ import OrgDashboardTab from './components/OrgDashboardTab';
 import UserManualTab from './components/UserManualTab';
 import UserAdminTab from './components/UserAdminTab';
 import LoginScreen from './components/LoginScreen';
+import ForcePasswordChangeScreen from './components/ForcePasswordChangeScreen';
 import SecuritySettingsTab from './components/SecuritySettingsTab';
 
 interface UserProfile {
@@ -24,6 +25,7 @@ interface UserProfile {
   displayName: string;
   departmentFunction: string;
   accessRoles: AccessRole[];
+  mustChangePassword?: boolean;
 }
 
 interface FrameworkResponse {
@@ -100,8 +102,11 @@ export default function App() {
         return;
       }
       const meData = await meRes.json();
-      const fwData = await apiFetch('/api/framework');
       setCurrentUser(meData.user);
+      if (meData.user?.mustChangePassword) {
+        return;
+      }
+      const fwData = await apiFetch('/api/framework');
       setFramework(fwData);
       if (fwData.roles.length > 0 && !selectedRoleId) {
         setSelectedRoleId(fwData.roles[0].id);
@@ -208,6 +213,17 @@ export default function App() {
 
   if (!currentUser) {
     return <LoginScreen onSuccess={loadData} />;
+  }
+
+  if (currentUser.mustChangePassword) {
+    return (
+      <ForcePasswordChangeScreen
+        displayName={currentUser.displayName}
+        email={currentUser.email}
+        onSuccess={loadData}
+        onLogout={handleLogout}
+      />
+    );
   }
 
   return (
@@ -630,6 +646,17 @@ export default function App() {
     return <LoginScreen onSuccess={loadData} />;
   }
 
+  if (currentUser.mustChangePassword) {
+    return (
+      <ForcePasswordChangeScreen
+        displayName={currentUser.displayName}
+        email={currentUser.email}
+        onSuccess={loadData}
+        onLogout={handleLogout}
+      />
+    );
+  }
+
   return (
                 <article key={comp.id} className="card">
                   <div className="card-header">
@@ -808,6 +835,17 @@ export default function App() {
 
   if (!currentUser) {
     return <LoginScreen onSuccess={loadData} />;
+  }
+
+  if (currentUser.mustChangePassword) {
+    return (
+      <ForcePasswordChangeScreen
+        displayName={currentUser.displayName}
+        email={currentUser.email}
+        onSuccess={loadData}
+        onLogout={handleLogout}
+      />
+    );
   }
 
   return (
