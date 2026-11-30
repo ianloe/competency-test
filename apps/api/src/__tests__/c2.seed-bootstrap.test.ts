@@ -35,6 +35,7 @@ describe('C2: Demo accounts, bootstrap admin, and must_change_password', () => {
 
   it('does not seed demo users in production even if SEED_DEMO_DATA=true', async () => {
     process.env.NODE_ENV = 'production';
+    process.env.TOTP_ENCRYPTION_KEY = '0123456789abcdef0123456789abcdef';
     process.env.SEED_DEMO_DATA = 'true';
     process.env.SEED_DEMO_PASSWORD = 'DemoOnlyPassword123!';
     await runSeed();
@@ -183,6 +184,7 @@ describe('C2: Demo accounts, bootstrap admin, and must_change_password', () => {
     });
 
     process.env.NODE_ENV = 'production';
+    process.env.TOTP_ENCRYPTION_KEY = '0123456789abcdef0123456789abcdef';
     await runSeed();
 
     const pool = getPool();

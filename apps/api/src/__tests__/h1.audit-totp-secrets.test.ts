@@ -152,4 +152,9 @@ describe('H1: Audit log redaction and TOTP secret encryption at rest', () => {
     expect(enableRes.statusCode).toBe(200);
     await app.close();
   });
+
+  it('fails at startup with a clear error when NODE_ENV=production and TOTP_ENCRYPTION_KEY is missing', async () => {
+    const { loadConfig } = await import('../config.js');
+    expect(() => loadConfig({ NODE_ENV: 'production' })).toThrow(/TOTP_ENCRYPTION_KEY/);
+  });
 });

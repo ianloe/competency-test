@@ -57,6 +57,9 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   if (cfg.AUTH_MODE === 'proxy' && (!cfg.TRUSTED_PROXY_SECRET || cfg.TRUSTED_PROXY_SECRET.length < 32)) {
     throw new Error('Fatal: TRUSTED_PROXY_SECRET (minimum 32 characters) is required when AUTH_MODE=proxy.');
   }
+  if (cfg.NODE_ENV === 'production' && (!cfg.TOTP_ENCRYPTION_KEY || cfg.TOTP_ENCRYPTION_KEY.length < 32)) {
+    throw new Error('Fatal: TOTP_ENCRYPTION_KEY (minimum 32 characters) is required when NODE_ENV=production.');
+  }
 
   return cfg;
 }
