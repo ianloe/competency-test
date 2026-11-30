@@ -128,7 +128,8 @@ describe('H1: Audit log redaction and TOTP secret encryption at rest', () => {
     const setupRes = await app.inject({
       method: 'POST',
       url: '/api/auth/2fa/setup',
-      headers: { cookie }
+      headers: { cookie },
+      payload: { currentPassword: 'TotpPassword123!' }
     });
     expect(setupRes.statusCode).toBe(200);
     const { secret } = setupRes.json() as { secret: string };

@@ -88,15 +88,19 @@ describe('C2: Demo accounts, bootstrap admin, and must_change_password', () => {
       method: 'POST',
       url: '/api/auth/change-password',
       headers: { cookie },
-      payload: { newPassword: 'NewSecureAdminPass456!' }
+      payload: {
+        currentPassword: 'BootstrapAdminPass123!',
+        newPassword: 'NewSecureAdminPass456!'
+      }
     });
     expect(changeRes.statusCode).toBe(200);
+    const activeCookie = (changeRes.headers['set-cookie'] as string) || cookie;
 
     // Now /api/admin/users should succeed
     const okRes = await app.inject({
       method: 'GET',
       url: '/api/admin/users',
-      headers: { cookie }
+      headers: { cookie: activeCookie }
     });
     expect(okRes.statusCode).toBe(200);
     await app.close();

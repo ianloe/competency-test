@@ -50,6 +50,34 @@ async function issueSessionCookie(userId: string, reply: FastifyReply): Promise<
   );
 }
 
+async function verifyCurrentPassword(
+  userId: string,
+  currentPassword: string | undefined
+): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
+  const pool = getPool();
+  const res = await pool.query<{ password_hash: string | null }>(
+    'SELECT password_hash FROM users WHERE id = $1',
+    [userId]
+  );
+  const hash = res.rows[0]?.password_hash ?? null;
+  if (!hash) {
+    return { ok: true };
+  }
+  if (!currentPassword) {
+    return { ok: false, status: 400, error: 'Current password is required.' };
+  }
+  if (!verifyPassword(currentPassword, hash)) {
+    return { ok: false, status: 401, error: 'Current password is incorrect.' };
+  }
+  return { ok: true };
+}
+
+async function revokeAllSessionsAndRotate(userId: string, reply: FastifyReply): Promise<void> {
+  const pool = getPool();
+  await pool.query('DELETE FROM auth_sessions WHERE user_id = $1', [userId]);
+  await issueSessionCookie(userId, reply);
+}
+
 export async function registerAuthRoutes(app: FastifyInstance, config: AppConfig): Promise<void> {
   const localLoginEnabled = config.AUTH_MODE !== 'proxy' || config.ALLOW_LOCAL_LOGIN;
 
@@ -199,7 +227,14 @@ export async function registerAuthRoutes(app: FastifyInstance, config: AppConfig
 
   app.post('/api/auth/change-password', async (request, reply) => {
     if (!requireAuth(request, reply)) return;
-    const { newPassword } = (request.body || {}) as { newPassword?: string };
+    const { currentPassword, newPassword } = (request.body || {}) as {
+      currentPassword?: string;
+      newPassword?: string;
+    };
+    const reauth = await verifyCurrentPassword(request.currentUser!.id, currentPassword);
+    if (!reauth.ok) {
+      return reply.code(reauth.status).send({ error: reauth.error });
+    }
     if (!newPassword || newPassword.length < 8) {
       return reply.code(400).send({ error: 'New password must be at least 8 characters.' });
     }
@@ -208,12 +243,18 @@ export async function registerAuthRoutes(app: FastifyInstance, config: AppConfig
       'UPDATE users SET password_hash = $1, must_change_password = FALSE, updated_at = NOW() WHERE id = $2',
       [hashPassword(newPassword), request.currentUser!.id]
     );
+    await revokeAllSessionsAndRotate(request.currentUser!.id, reply);
     await recordAudit(request.currentUser!.id, 'auth.password_change', 'user', request.currentUser!.id, null, {});
     return { updated: true };
   });
 
   app.post('/api/auth/2fa/setup', async (request, reply) => {
     if (!requireAuth(request, reply)) return;
+    const { currentPassword } = (request.body || {}) as { currentPassword?: string };
+    const reauth = await verifyCurrentPassword(request.currentUser!.id, currentPassword);
+    if (!reauth.ok) {
+      return reply.code(reauth.status).send({ error: reauth.error });
+    }
     const secret = generateTotpSecret();
     const encrypted = encryptTotpSecret(secret, config.TOTP_ENCRYPTION_KEY);
     const pool = getPool();
@@ -245,16 +286,23 @@ export async function registerAuthRoutes(app: FastifyInstance, config: AppConfig
       return reply.code(400).send({ error: 'Invalid 6-digit code. Please check your authenticator app.' });
     }
     await pool.query('UPDATE users SET totp_enabled = TRUE WHERE id = $1', [request.currentUser!.id]);
+    await revokeAllSessionsAndRotate(request.currentUser!.id, reply);
     await recordAudit(request.currentUser!.id, 'auth.2fa.enable', 'user', request.currentUser!.id, null, {});
     return { totpEnabled: true };
   });
 
   app.post('/api/auth/2fa/disable', async (request, reply) => {
     if (!requireAuth(request, reply)) return;
+    const { currentPassword } = (request.body || {}) as { currentPassword?: string };
+    const reauth = await verifyCurrentPassword(request.currentUser!.id, currentPassword);
+    if (!reauth.ok) {
+      return reply.code(reauth.status).send({ error: reauth.error });
+    }
     const pool = getPool();
     await pool.query('UPDATE users SET totp_enabled = FALSE, totp_secret = NULL WHERE id = $1', [
       request.currentUser!.id
     ]);
+    await revokeAllSessionsAndRotate(request.currentUser!.id, reply);
     await recordAudit(request.currentUser!.id, 'auth.2fa.disable', 'user', request.currentUser!.id, null, {});
     return { totpEnabled: false };
   });
@@ -262,6 +310,11 @@ export async function registerAuthRoutes(app: FastifyInstance, config: AppConfig
   // WebAuthn Passkey Registration
   app.post('/api/auth/passkey/register-options', async (request, reply) => {
     if (!requireAuth(request, reply)) return;
+    const { currentPassword } = (request.body || {}) as { currentPassword?: string };
+    const reauth = await verifyCurrentPassword(request.currentUser!.id, currentPassword);
+    if (!reauth.ok) {
+      return reply.code(reauth.status).send({ error: reauth.error });
+    }
     const user = request.currentUser!;
     const { rpName, rpID } = getRpInfo(request);
     const pool = getPool();
@@ -342,6 +395,12 @@ export async function registerAuthRoutes(app: FastifyInstance, config: AppConfig
   app.delete('/api/auth/passkey/:id', async (request, reply) => {
     if (!requireAuth(request, reply)) return;
     const { id } = request.params as { id: string };
+    const bodyPw = (request.body as { currentPassword?: string } | undefined)?.currentPassword;
+    const headerPw = request.headers['x-current-password'] as string | undefined;
+    const reauth = await verifyCurrentPassword(request.currentUser!.id, bodyPw ?? headerPw);
+    if (!reauth.ok) {
+      return reply.code(reauth.status).send({ error: reauth.error });
+    }
     const pool = getPool();
     await pool.query('DELETE FROM webauthn_credentials WHERE id = $1 AND user_id = $2', [
       id,

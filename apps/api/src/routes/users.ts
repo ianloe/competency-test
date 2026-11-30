@@ -223,6 +223,10 @@ export async function registerUserAdminRoutes(app: FastifyInstance, config: AppC
         );
       }
 
+      if (d.isActive === false || d.password || d.accessRoles) {
+        await client.query('DELETE FROM auth_sessions WHERE user_id = $1', [id]);
+      }
+
       await client.query('COMMIT');
       await recordAudit(request.currentUser!.id, 'user.update', 'user', id, existingRes.rows[0], {
         ...d,
