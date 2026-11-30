@@ -17,6 +17,7 @@ export default function QuestionBankTab({ apiFetch, roles, competencies }: Props
   const [roleFilter, setRoleFilter] = useState<string>('');
   const [compFilter, setCompFilter] = useState<string>('');
   const [levelFilter, setLevelFilter] = useState<string>('');
+  const [typeFilter, setTypeFilter] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<string>('');
   const [search, setSearch] = useState<string>('');
 
@@ -35,6 +36,7 @@ export default function QuestionBankTab({ apiFetch, roles, competencies }: Props
       if (roleFilter) params.set('roleId', roleFilter);
       if (compFilter) params.set('competencyId', compFilter);
       if (levelFilter) params.set('level', levelFilter);
+      if (typeFilter) params.set('type', typeFilter);
       if (statusFilter) params.set('status', statusFilter);
       if (search.trim()) params.set('search', search.trim());
 
@@ -45,7 +47,7 @@ export default function QuestionBankTab({ apiFetch, roles, competencies }: Props
     } finally {
       setLoading(false);
     }
-  }, [apiFetch, tierFilter, roleFilter, compFilter, levelFilter, statusFilter, search]);
+  }, [apiFetch, tierFilter, roleFilter, compFilter, levelFilter, typeFilter, statusFilter, search]);
 
   useEffect(() => {
     loadQuestions();
@@ -240,6 +242,16 @@ export default function QuestionBankTab({ apiFetch, roles, competencies }: Props
               <option value="1">Level 1 (Foundation)</option>
               <option value="2">Level 2 (Practitioner)</option>
               <option value="3">Level 3 (Advanced)</option>
+            </select>
+          </div>
+          <div>
+            <label htmlFor="qb-type">Question Type</label>
+            <select id="qb-type" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
+              <option value="">All types</option>
+              <option value="single_best">Single best</option>
+              <option value="multiple_select">Multiple select</option>
+              <option value="ordering">Ordering</option>
+              <option value="written_scenario">Written scenario</option>
             </select>
           </div>
           <div>
