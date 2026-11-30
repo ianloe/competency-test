@@ -23,6 +23,49 @@ Self-hosted via Docker Compose (Node.js 22, TypeScript, Fastify 5, React 19, Pos
 
 On startup, the container runs database migrations (`001` through `008`) and seeds reference framework data (competencies, roles, indicators, and sample or private-bank draft questions). No demo users are seeded in production; demo accounts are only created when `SEED_DEMO_DATA=true` and `SEED_DEMO_PASSWORD` are set in a non-production environment.
 
+## Loading the Question Bank (New Installs)
+
+To keep assessment answers out of the public source repository, only a harmless sample question is included in the codebase. On a new installation, load your private question bank using either method below:
+
+### Option A: Seed from `QUESTION_BANK_DIR` on startup
+1. Place your question bank `.json` files in a private directory outside git (for example `./.private-question-bank/`). Each `.json` file should follow this structure:
+   ```json
+   {
+     "label": "Core",
+     "roleSlug": null,
+     "questions": [
+       {
+         "tier": "core",
+         "roleSlug": null,
+         "competencySlug": "ai-genai-fundamentals",
+         "level": 1,
+         "type": "single_best",
+         "stem": "Question text...",
+         "options": [
+           { "id": "a", "text": "Option A" },
+           { "id": "b", "text": "Option B" }
+         ],
+         "correctAnswer": { "optionIds": ["a"] },
+         "rationale": "Explanation...",
+         "sourceReference": "Reference"
+       }
+     ]
+   }
+   ```
+   Use `"roleSlug": "<role-slug>"` and `"tier": "vertical"` for role-specific vertical questions.
+2. Mount the directory into the `app` service in `docker-compose.yml` (under `volumes:`):
+   ```yaml
+   volumes:
+     - exports_data:/app/data/exports
+     - ./.private-question-bank:/app/question-bank:ro
+   ```
+3. Set `QUESTION_BANK_DIR=/app/question-bank` in `.env` and start the stack (`docker compose up -d --build`). Seeding inserts draft questions for any tier/role that does not yet have questions in the database.
+
+### Option B: Import via the Question Bank UI
+1. Sign in as an `admin` or `sme_reviewer` and open the **Question Bank** tab.
+2. Use the JSON or CSV import tool to upload questions as `draft` items.
+3. Have a different `sme_reviewer` or `admin` review and approve the imported questions (authors cannot approve their own questions).
+
 ## Local Development & Testing
 
 - **Build all workspaces:** `npm run build`
