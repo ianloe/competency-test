@@ -18,7 +18,9 @@ import {
   parseCookies,
   generateTotpSecret,
   verifyTotpCode,
-  buildTotpUri
+  buildTotpUri,
+  encryptTotpSecret,
+  decryptTotpSecret
 } from '../services/authCrypto.js';
 
 function getRpInfo(request: FastifyRequest) {
@@ -112,7 +114,8 @@ export async function registerAuthRoutes(app: FastifyInstance, config: AppConfig
       'SELECT totp_secret FROM users WHERE id = $1',
       [chRes.rows[0].user_id]
     );
-    const secret = userRes.rows[0]?.totp_secret;
+    const storedSecret = userRes.rows[0]?.totp_secret;
+    const secret = storedSecret ? decryptTotpSecret(storedSecret, config.TOTP_ENCRYPTION_KEY) : null;
     if (!secret || !verifyTotpCode(secret, code)) {
       return reply.code(401).send({ error: 'Invalid 2FA verification code.' });
     }
@@ -204,9 +207,10 @@ export async function registerAuthRoutes(app: FastifyInstance, config: AppConfig
   app.post('/api/auth/2fa/setup', async (request, reply) => {
     if (!requireAuth(request, reply)) return;
     const secret = generateTotpSecret();
+    const encrypted = encryptTotpSecret(secret, config.TOTP_ENCRYPTION_KEY);
     const pool = getPool();
     await pool.query('UPDATE users SET totp_secret = $1, totp_enabled = FALSE WHERE id = $2', [
-      secret,
+      encrypted,
       request.currentUser!.id
     ]);
     const otpauthUri = buildTotpUri(request.currentUser!.email, 'DT Competency Platform', secret);
@@ -227,7 +231,8 @@ export async function registerAuthRoutes(app: FastifyInstance, config: AppConfig
       'SELECT totp_secret FROM users WHERE id = $1',
       [request.currentUser!.id]
     );
-    const secret = res.rows[0]?.totp_secret;
+    const storedSecret = res.rows[0]?.totp_secret;
+    const secret = storedSecret ? decryptTotpSecret(storedSecret, config.TOTP_ENCRYPTION_KEY) : null;
     if (!secret || !verifyTotpCode(secret, code)) {
       return reply.code(400).send({ error: 'Invalid 6-digit code. Please check your authenticator app.' });
     }

@@ -102,3 +102,39 @@ export function buildTotpUri(email: string, issuer: string, secret: string): str
   const label = encodeURIComponent(`${issuer}:${email}`);
   return `otpauth://totp/${label}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=6&period=30`;
 }
+
+function deriveTotpKey(keyMaterial?: string): Buffer {
+  const raw = keyMaterial || process.env.TOTP_ENCRYPTION_KEY;
+  if (!raw) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('TOTP_ENCRYPTION_KEY is required in production to encrypt or decrypt TOTP secrets.');
+    }
+    return crypto.createHash('sha256').update('dev-only-totp-key-do-not-use-in-prod').digest();
+  }
+  return crypto.createHash('sha256').update(raw, 'utf8').digest();
+}
+
+export function encryptTotpSecret(plaintext: string, keyMaterial?: string): string {
+  const key = deriveTotpKey(keyMaterial);
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const ct = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `enc:v1:${iv.toString('hex')}:${tag.toString('hex')}:${ct.toString('hex')}`;
+}
+
+export function decryptTotpSecret(stored: string, keyMaterial?: string): string {
+  if (!stored.startsWith('enc:v1:')) {
+    return stored;
+  }
+  const parts = stored.split(':');
+  if (parts.length !== 5) {
+    throw new Error('Malformed encrypted TOTP secret.');
+  }
+  const [, , ivHex, tagHex, ctHex] = parts;
+  const key = deriveTotpKey(keyMaterial);
+  const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(ivHex, 'hex'));
+  decipher.setAuthTag(Buffer.from(tagHex, 'hex'));
+  const pt = Buffer.concat([decipher.update(Buffer.from(ctHex, 'hex')), decipher.final()]);
+  return pt.toString('utf8');
+}

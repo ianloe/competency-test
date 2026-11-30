@@ -128,7 +128,16 @@ export async function registerUserAdminRoutes(app: FastifyInstance, config: AppC
       );
 
       await client.query('COMMIT');
-      await recordAudit(request.currentUser!.id, 'user.create', 'user', userId, null, d);
+      await recordAudit(request.currentUser!.id, 'user.create', 'user', userId, null, {
+        email: d.email.trim().toLowerCase(),
+        displayName: d.displayName.trim(),
+        staffCode: d.staffCode?.trim() || null,
+        departmentFunction: d.departmentFunction.trim(),
+        managerId: d.managerId ?? null,
+        primaryRoleId: d.primaryRoleId ?? null,
+        secondaryRoleId: d.secondaryRoleId ?? null,
+        accessRoles: d.accessRoles
+      });
       return reply.code(201).send({ id: userId });
     } catch (err: unknown) {
       await client.query('ROLLBACK');
@@ -151,7 +160,12 @@ export async function registerUserAdminRoutes(app: FastifyInstance, config: AppC
     }
     const d = parsed.data;
     const pool = getPool();
-    const existingRes = await pool.query('SELECT * FROM users WHERE id = $1', [id]);
+    const existingRes = await pool.query(
+      `SELECT id, email, display_name, staff_code, department_function,
+              manager_id, primary_role_id, secondary_role_id, is_active, is_anonymised
+       FROM users WHERE id = $1`,
+      [id]
+    );
     if (existingRes.rows.length === 0) return reply.code(404).send({ error: 'User not found.' });
 
     const client = await pool.connect();

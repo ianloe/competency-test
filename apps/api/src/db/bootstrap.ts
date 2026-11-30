@@ -1,6 +1,21 @@
 import { getPool } from './pool.js';
-import { hashPassword } from '../services/authCrypto.js';
+import { hashPassword, encryptTotpSecret } from '../services/authCrypto.js';
 import type { AppConfig } from '../config.js';
+
+export async function migratePlaintextTotpSecrets(keyMaterial?: string): Promise<number> {
+  if (!keyMaterial && process.env.NODE_ENV === 'production') {
+    return 0;
+  }
+  const pool = getPool();
+  const res = await pool.query<{ id: string; totp_secret: string }>(
+    `SELECT id, totp_secret FROM users WHERE totp_secret IS NOT NULL AND totp_secret NOT LIKE 'enc:v1:%'`
+  );
+  for (const row of res.rows) {
+    const encrypted = encryptTotpSecret(row.totp_secret, keyMaterial);
+    await pool.query(`UPDATE users SET totp_secret = $1 WHERE id = $2`, [encrypted, row.id]);
+  }
+  return res.rows.length;
+}
 
 export async function disableExampleOrgAccounts(): Promise<number> {
   const pool = getPool();

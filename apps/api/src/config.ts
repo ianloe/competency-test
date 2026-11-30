@@ -33,7 +33,8 @@ const ConfigSchema = z.object({
   SEED_DEMO_PASSWORD: z.string().optional(),
   BOOTSTRAP_ADMIN_EMAIL: z.string().email().optional(),
   BOOTSTRAP_ADMIN_PASSWORD: z.string().min(12).optional(),
-  QUESTION_BANK_DIR: z.string().optional()
+  QUESTION_BANK_DIR: z.string().optional(),
+  TOTP_ENCRYPTION_KEY: z.string().min(32).optional()
 });
 
 export type AppConfig = z.infer<typeof ConfigSchema>;

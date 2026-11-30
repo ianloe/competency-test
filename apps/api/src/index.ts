@@ -7,7 +7,7 @@ import fastifyStatic from '@fastify/static';
 import { attachUser, requireAuth } from './auth.js';
 import { loadConfig } from './config.js';
 import { getPool } from './db/pool.js';
-import { ensureBootstrapAdmin } from './db/bootstrap.js';
+import { ensureBootstrapAdmin, migratePlaintextTotpSecrets } from './db/bootstrap.js';
 import { registerFrameworkRoutes } from './routes/framework.js';
 import { registerQuestionRoutes } from './routes/questions.js';
 import { registerAssessmentRoutes } from './routes/assessments.js';
@@ -25,6 +25,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export async function buildApp() {
   const config = loadConfig();
   await ensureBootstrapAdmin(config);
+  await migratePlaintextTotpSecrets(config.TOTP_ENCRYPTION_KEY);
   const redactPaths = Array.from(
     new Set([
       `req.headers["${config.TRUSTED_PROXY_SECRET_HEADER.toLowerCase()}"]`,
