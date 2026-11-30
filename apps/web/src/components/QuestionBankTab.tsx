@@ -5,10 +5,9 @@ interface Props {
   apiFetch: (url: string, options?: RequestInit) => Promise<any>;
   roles: RoleDto[];
   competencies: CompetencyDto[];
-  selectedEmail: string;
 }
 
-export default function QuestionBankTab({ apiFetch, roles, competencies, selectedEmail }: Props) {
+export default function QuestionBankTab({ apiFetch, roles, competencies }: Props) {
   const [questions, setQuestions] = useState<QuestionDto[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -98,7 +97,7 @@ export default function QuestionBankTab({ apiFetch, roles, competencies, selecte
 
   const handleExport = async (format: 'json' | 'csv') => {
     const res = await fetch(`/api/questions/export?format=${format}`, {
-      headers: { 'x-dev-user-email': selectedEmail }
+      credentials: 'include'
     });
     if (!res.ok) return;
     const blob = await res.blob();

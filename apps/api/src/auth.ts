@@ -2,6 +2,7 @@ import type { FastifyRequest, FastifyReply } from 'fastify';
 import type { AccessRole } from '@competency/shared';
 import { getPool } from './db/pool.js';
 import { hashSessionToken, parseCookies } from './services/authCrypto.js';
+import type { AppConfig } from './config.js';
 
 export interface AuthenticatedUser {
   id: string;
@@ -19,7 +20,7 @@ declare module 'fastify' {
   }
 }
 
-export async function attachUser(request: FastifyRequest): Promise<void> {
+export async function attachUser(request: FastifyRequest, config: AppConfig): Promise<void> {
   const pool = getPool();
   const cookies = parseCookies(request.headers.cookie);
   const sessionToken = cookies['dt_session'];
@@ -39,15 +40,14 @@ export async function attachUser(request: FastifyRequest): Promise<void> {
     }
   }
 
-  // 2. Explicit dev header (only in dev mode, for automated scripts/tests)
-  const authMode = process.env.AUTH_MODE || 'dev';
-  if (!userId && authMode === 'dev') {
+  // 2. Explicit dev header (only when AUTH_MODE=dev, never in password or proxy mode)
+  if (!userId && config.AUTH_MODE === 'dev') {
     const headerEmail = request.headers['x-dev-user-email'];
     if (typeof headerEmail === 'string' && headerEmail.trim()) {
       email = headerEmail.trim().toLowerCase();
     }
-  } else if (!userId && authMode === 'proxy') {
-    const emailHeader = (process.env.TRUSTED_PROXY_EMAIL_HEADER || 'x-auth-email').toLowerCase();
+  } else if (!userId && config.AUTH_MODE === 'proxy') {
+    const emailHeader = config.TRUSTED_PROXY_EMAIL_HEADER.toLowerCase();
     const raw = request.headers[emailHeader];
     if (typeof raw === 'string' && raw.trim()) {
       email = raw.trim().toLowerCase();

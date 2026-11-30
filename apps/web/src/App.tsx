@@ -456,7 +456,6 @@ export default function App() {
           <IndividualReportTab
             apiFetch={apiFetch}
             assignmentId={reportAssignmentId}
-            selectedEmail={currentUser.email}
           />
         )}
 
@@ -473,7 +472,7 @@ export default function App() {
         )}
 
         {activeTab === 'org' && (isLeadership || isAdmin) && (
-          <OrgDashboardTab apiFetch={apiFetch} selectedEmail={currentUser.email} />
+          <OrgDashboardTab apiFetch={apiFetch} />
         )}
 
         {activeTab === 'manager' && (isManager || isAdmin) && (
@@ -668,7 +667,6 @@ export default function App() {
             apiFetch={apiFetch}
             roles={framework.roles}
             competencies={framework.competencies}
-            selectedEmail={currentUser.email}
           />
         )}
 

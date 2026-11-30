@@ -184,10 +184,9 @@ function RadarChart({ rows }: { rows: ReportRow[] }) {
 interface Props {
   apiFetch: (url: string, options?: RequestInit) => Promise<any>;
   assignmentId?: string | null;
-  selectedEmail: string;
 }
 
-export default function IndividualReportTab({ apiFetch, assignmentId, selectedEmail }: Props) {
+export default function IndividualReportTab({ apiFetch, assignmentId }: Props) {
   const [report, setReport] = useState<ReportData | null>(null);
   const [aiDraft, setAiDraft] = useState<string>('');
   const [error, setError] = useState('');
@@ -244,7 +243,7 @@ export default function IndividualReportTab({ apiFetch, assignmentId, selectedEm
               className="btn btn-secondary"
               onClick={async () => {
                 const res = await fetch('/api/pdpa/my-data', {
-                  headers: { 'x-dev-user-email': selectedEmail }
+                  credentials: 'include'
                 });
                 if (!res.ok) return;
                 const blob = await res.blob();
@@ -266,7 +265,7 @@ export default function IndividualReportTab({ apiFetch, assignmentId, selectedEm
                   method: 'POST',
                   body: JSON.stringify({ format: 'pdf' })
                 });
-                const dl = await fetch(res.downloadUrl, { headers: { 'x-dev-user-email': selectedEmail } });
+                const dl = await fetch(res.downloadUrl, { credentials: 'include' });
                 if (!dl.ok) return;
                 const blob = await dl.blob();
                 const url = URL.createObjectURL(blob);
@@ -284,7 +283,7 @@ export default function IndividualReportTab({ apiFetch, assignmentId, selectedEm
               className="btn btn-secondary"
               onClick={async () => {
                 const res = await fetch('/api/pdpa/my-data', {
-                  headers: { 'x-dev-user-email': selectedEmail }
+                  credentials: 'include'
                 });
                 if (!res.ok) return;
                 const blob = await res.blob();
@@ -306,7 +305,7 @@ export default function IndividualReportTab({ apiFetch, assignmentId, selectedEm
                   method: 'POST',
                   body: JSON.stringify({ format: 'csv' })
                 });
-                const dl = await fetch(res.downloadUrl, { headers: { 'x-dev-user-email': selectedEmail } });
+                const dl = await fetch(res.downloadUrl, { credentials: 'include' });
                 if (!dl.ok) return;
                 const blob = await dl.blob();
                 const url = URL.createObjectURL(blob);

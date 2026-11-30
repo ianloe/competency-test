@@ -5,6 +5,7 @@ import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import fastifyStatic from '@fastify/static';
 import { attachUser, requireAuth } from './auth.js';
+import { loadConfig } from './config.js';
 import { getPool } from './db/pool.js';
 import { registerFrameworkRoutes } from './routes/framework.js';
 import { registerQuestionRoutes } from './routes/questions.js';
@@ -21,6 +22,7 @@ import { registerAuthRoutes } from './routes/authRoutes.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 export async function buildApp() {
+  const config = loadConfig();
   const app = Fastify({ logger: true });
 
   await app.register(cors, {
@@ -51,13 +53,13 @@ export async function buildApp() {
       }
     }
 
-    await attachUser(request);
+    await attachUser(request, config);
   });
 
   app.get('/api/health', async () => {
     const pool = getPool();
     await pool.query('SELECT 1');
-    return { status: 'ok', authMode: process.env.AUTH_MODE || 'dev' };
+    return { status: 'ok' };
   });
 
   app.get('/api/me', async (request, reply) => {
@@ -65,42 +67,41 @@ export async function buildApp() {
     return { user: request.currentUser };
   });
 
-  app.get('/api/dev/users', async (_request, reply) => {
-    if ((process.env.AUTH_MODE || 'dev') !== 'dev') {
-      return reply.code(404).send({ error: 'Not available outside local development mode.' });
-    }
-    const pool = getPool();
-    const res = await pool.query<{
-      id: string;
-      email: string;
-      display_name: string;
-      department_function: string;
-    }>(
-      `SELECT id, email, display_name, department_function
-       FROM users
-       WHERE is_active = TRUE
-       ORDER BY display_name ASC`
-    );
-    const rolesRes = await pool.query<{ user_id: string; access_role: string }>(
-      'SELECT user_id, access_role FROM user_access_roles'
-    );
-    const rolesByUser = new Map<string, string[]>();
-    for (const r of rolesRes.rows) {
-      const list = rolesByUser.get(r.user_id) || [];
-      list.push(r.access_role);
-      rolesByUser.set(r.user_id, list);
-    }
+  if (config.AUTH_MODE === 'dev') {
+    app.get('/api/dev/users', async (_request, reply) => {
+      const pool = getPool();
+      const res = await pool.query<{
+        id: string;
+        email: string;
+        display_name: string;
+        department_function: string;
+      }>(
+        `SELECT id, email, display_name, department_function
+         FROM users
+         WHERE is_active = TRUE
+         ORDER BY display_name ASC`
+      );
+      const rolesRes = await pool.query<{ user_id: string; access_role: string }>(
+        'SELECT user_id, access_role FROM user_access_roles'
+      );
+      const rolesByUser = new Map<string, string[]>();
+      for (const r of rolesRes.rows) {
+        const list = rolesByUser.get(r.user_id) || [];
+        list.push(r.access_role);
+        rolesByUser.set(r.user_id, list);
+      }
 
-    return {
-      users: res.rows.map((u) => ({
-        id: u.id,
-        email: u.email,
-        displayName: u.display_name,
-        departmentFunction: u.department_function,
-        accessRoles: rolesByUser.get(u.id) || []
-      }))
-    };
-  });
+      return {
+        users: res.rows.map((u) => ({
+          id: u.id,
+          email: u.email,
+          displayName: u.display_name,
+          departmentFunction: u.department_function,
+          accessRoles: rolesByUser.get(u.id) || []
+        }))
+      };
+    });
+  }
 
   await registerFrameworkRoutes(app);
   await registerQuestionRoutes(app);
@@ -133,9 +134,9 @@ export async function buildApp() {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const port = Number(process.env.PORT || 3000);
+  const cfg = loadConfig();
   buildApp()
-    .then((app) => app.listen({ port, host: '0.0.0.0' }))
+    .then((app) => app.listen({ port: cfg.PORT, host: '0.0.0.0' }))
     .catch((err) => {
       console.error(err);
       process.exit(1);

@@ -23,13 +23,13 @@ services:
       db:
         condition: service_healthy
     ports:
-      - "${HOST_PORT:-3100}:3000"
+      - "127.0.0.1:${HOST_PORT:-3100}:3000"
     environment:
       PORT: 3000
       NODE_ENV: production
       DATABASE_URL: postgresql://competency:competency_dev_password@db:5432/competency
       EXPORT_STORAGE_DIR: /app/data/exports
-      AUTH_MODE: ${AUTH_MODE:-dev}
+      AUTH_MODE: ${AUTH_MODE:-password}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       OPENROUTER_MODEL: ${OPENROUTER_MODEL:-}
       DEFAULT_RETENTION_DAYS: ${DEFAULT_RETENTION_DAYS:-730}

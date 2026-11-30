@@ -2,10 +2,9 @@ import { useEffect, useState, useCallback } from 'react';
 
 interface Props {
   apiFetch: (url: string, options?: RequestInit) => Promise<any>;
-  selectedEmail: string;
 }
 
-export default function OrgDashboardTab({ apiFetch, selectedEmail }: Props) {
+export default function OrgDashboardTab({ apiFetch }: Props) {
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState('');
 
@@ -28,7 +27,7 @@ export default function OrgDashboardTab({ apiFetch, selectedEmail }: Props) {
         method: 'POST',
         body: JSON.stringify({ format })
       });
-      const dl = await fetch(res.downloadUrl, { headers: { 'x-dev-user-email': selectedEmail } });
+      const dl = await fetch(res.downloadUrl, { credentials: 'include' });
       if (!dl.ok) return;
       const blob = await dl.blob();
       const url = URL.createObjectURL(blob);
