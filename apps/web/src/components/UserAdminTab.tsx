@@ -177,6 +177,27 @@ export default function UserAdminTab({ apiFetch, roles }: Props) {
     }
   };
 
+  const handleResetAssessment = async (user: AdminUser) => {
+    if (
+      !window.confirm(
+        `Reset submitted test sessions and test scores for "${user.displayName}" in open cycles so they can retake the assessment?`
+      )
+    ) {
+      return;
+    }
+    try {
+      setMsg('');
+      setErr('');
+      const res = await apiFetch(`/api/admin/users/${user.id}/reset-assessment`, {
+        method: 'POST',
+        body: JSON.stringify({ clearRatings: false })
+      });
+      setMsg(`Reset ${res.sessionsVoided ?? 0} test session(s) for "${user.displayName}".`);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Failed to reset assessment.');
+    }
+  };
+
   const visibleUsers = hideInactive ? users.filter((u) => u.isActive && !u.isAnonymised) : users;
 
   const handleSaveUserEdit = async (e: React.FormEvent) => {
@@ -436,9 +457,18 @@ export default function UserAdminTab({ apiFetch, roles }: Props) {
                   <td>
                     <div className="inline-controls">
                       {!u.isAnonymised && (
-                        <button type="button" className="btn btn-secondary" onClick={() => startEditUser(u)}>
-                          Edit
-                        </button>
+                        <>
+                          <button type="button" className="btn btn-secondary" onClick={() => startEditUser(u)}>
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            onClick={() => handleResetAssessment(u)}
+                          >
+                            Reset Test
+                          </button>
+                        </>
                       )}
                       <button
                         type="button"

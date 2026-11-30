@@ -275,6 +275,80 @@ export async function registerUserAdminRoutes(app: FastifyInstance, config: AppC
     return { deleted: true, id };
   });
 
+  app.post('/api/admin/users/:id/reset-assessment', async (request, reply) => {
+    if (!requireAnyRole(['admin'], request, reply)) return;
+    const { id } = request.params as { id: string };
+    if (!z.string().uuid().safeParse(id).success) {
+      return reply.code(400).send({ error: 'Invalid user ID.' });
+    }
+    const parsedBody = z
+      .object({
+        clearRatings: z.boolean().optional().default(false)
+      })
+      .strict()
+      .safeParse(request.body ?? {});
+    if (!parsedBody.success) {
+      return reply.code(400).send({ error: 'Invalid reset payload.' });
+    }
+    const { clearRatings } = parsedBody.data;
+
+    const pool = getPool();
+    const userRes = await pool.query('SELECT id FROM users WHERE id = $1', [id]);
+    if (userRes.rows.length === 0) {
+      return reply.code(404).send({ error: 'User not found.' });
+    }
+
+    const assignRes = await pool.query<{ id: string }>(
+      `SELECT a.id
+       FROM assessment_assignments a
+       JOIN assessment_cycles c ON c.id = a.cycle_id
+       WHERE a.user_id = $1 AND c.status = 'open'`,
+      [id]
+    );
+    const assignmentIds = assignRes.rows.map((r) => r.id);
+    if (assignmentIds.length === 0) {
+      return { reset: true, assignmentsReset: 0, sessionsVoided: 0 };
+    }
+
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const voidRes = await client.query(
+        `UPDATE test_sessions
+         SET status = 'voided'
+         WHERE assignment_id = ANY($1::uuid[]) AND status != 'voided'`,
+        [assignmentIds]
+      );
+      await client.query(
+        `DELETE FROM competency_test_results WHERE assignment_id = ANY($1::uuid[])`,
+        [assignmentIds]
+      );
+      if (clearRatings) {
+        await client.query(`DELETE FROM self_ratings WHERE assignment_id = ANY($1::uuid[])`, [assignmentIds]);
+        await client.query(`DELETE FROM manager_ratings WHERE assignment_id = ANY($1::uuid[])`, [assignmentIds]);
+        await client.query(`DELETE FROM level4_validations WHERE assignment_id = ANY($1::uuid[])`, [assignmentIds]);
+      }
+      await client.query(
+        `UPDATE assessment_assignments SET status = 'not_started' WHERE id = ANY($1::uuid[])`,
+        [assignmentIds]
+      );
+      await client.query('COMMIT');
+
+      const sessionsVoided = voidRes.rowCount ?? 0;
+      await recordAudit(request.currentUser!.id, 'assessment.reset', 'user', id, null, {
+        assignmentsReset: assignmentIds.length,
+        sessionsVoided,
+        clearRatings
+      });
+      return { reset: true, assignmentsReset: assignmentIds.length, sessionsVoided };
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
+  });
+
   app.get('/api/admin/cycles', async (request, reply) => {
     if (!requireAnyRole(['admin'], request, reply)) return;
     const pool = getPool();
