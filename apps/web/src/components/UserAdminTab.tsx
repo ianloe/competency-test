@@ -58,6 +58,7 @@ export default function UserAdminTab({ apiFetch, roles }: Props) {
   const [cycleName, setCycleName] = useState('');
 
   // Edit user state
+  const [hideInactive, setHideInactive] = useState(false);
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
   const [editEmail, setEditEmail] = useState('');
   const [editName, setEditName] = useState('');
@@ -157,6 +158,26 @@ export default function UserAdminTab({ apiFetch, roles }: Props) {
     setEditPassword('');
     setEditAccessRoles(u.accessRoles.length > 0 ? u.accessRoles : ['staff']);
   };
+
+  const handleDeleteUser = async (user: AdminUser) => {
+    if (!window.confirm(`Delete user "${user.displayName}" (${user.email})? This cannot be undone.`)) {
+      return;
+    }
+    try {
+      setMsg('');
+      setErr('');
+      await apiFetch(`/api/admin/users/${user.id}`, { method: 'DELETE' });
+      if (editingUserId === user.id) {
+        setEditingUserId(null);
+      }
+      setMsg(`Deleted user "${user.displayName}".`);
+      await load();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Failed to delete user.');
+    }
+  };
+
+  const visibleUsers = hideInactive ? users.filter((u) => u.isActive && !u.isAnonymised) : users;
 
   const handleSaveUserEdit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -344,7 +365,17 @@ export default function UserAdminTab({ apiFetch, roles }: Props) {
       </div>
 
       <div className="card">
-        <h2 style={{ marginTop: 0 }}>Directory &amp; Access Roles ({users.length})</h2>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 12 }}>
+          <h2 style={{ margin: 0 }}>Directory &amp; Access Roles ({visibleUsers.length}{hideInactive ? ` of ${users.length}` : ''})</h2>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.9rem', cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={hideInactive}
+              onChange={(e) => setHideInactive(e.target.checked)}
+            />
+            Hide inactive users
+          </label>
+        </div>
         <div style={{ overflowX: 'auto' }}>
           <table>
             <thead>
@@ -358,7 +389,7 @@ export default function UserAdminTab({ apiFetch, roles }: Props) {
               </tr>
             </thead>
             <tbody>
-              {users.map((u) => (
+              {visibleUsers.map((u) => (
                 <tr key={u.id}>
                   <td>
                     <strong>{u.displayName}</strong>
@@ -403,11 +434,21 @@ export default function UserAdminTab({ apiFetch, roles }: Props) {
                     </span>
                   </td>
                   <td>
-                    {!u.isAnonymised && (
-                      <button type="button" className="btn btn-secondary" onClick={() => startEditUser(u)}>
-                        Edit
+                    <div className="inline-controls">
+                      {!u.isAnonymised && (
+                        <button type="button" className="btn btn-secondary" onClick={() => startEditUser(u)}>
+                          Edit
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        style={{ color: '#cf222e', borderColor: '#ff8182' }}
+                        onClick={() => handleDeleteUser(u)}
+                      >
+                        Delete
                       </button>
-                    )}
+                    </div>
                   </td>
                 </tr>
               ))}

@@ -27,6 +27,8 @@ const UpdateUserSchema = CreateUserSchema.partial().extend({
 export async function registerUserAdminRoutes(app: FastifyInstance, config: AppConfig): Promise<void> {
   app.get('/api/admin/users', async (request, reply) => {
     if (!requireAnyRole(['admin'], request, reply)) return;
+    const { includeInactive } = (request.query || {}) as { includeInactive?: string };
+    const onlyActive = includeInactive === 'false';
     const pool = getPool();
 
     const usersRes = await pool.query<{
@@ -44,6 +46,7 @@ export async function registerUserAdminRoutes(app: FastifyInstance, config: AppC
       `SELECT id, email, display_name, staff_code, department_function,
               manager_id, primary_role_id, secondary_role_id, is_active, is_anonymised
        FROM users
+       ${onlyActive ? 'WHERE is_active = TRUE AND is_anonymised = FALSE' : ''}
        ORDER BY is_anonymised ASC, display_name ASC`
     );
 
@@ -246,6 +249,30 @@ export async function registerUserAdminRoutes(app: FastifyInstance, config: AppC
     } finally {
       client.release();
     }
+  });
+
+  app.delete('/api/admin/users/:id', async (request, reply) => {
+    if (!requireAnyRole(['admin'], request, reply)) return;
+    const { id } = request.params as { id: string };
+    if (!z.string().uuid().safeParse(id).success) {
+      return reply.code(400).send({ error: 'Invalid user ID.' });
+    }
+    if (id === request.currentUser!.id) {
+      return reply.code(400).send({ error: 'You cannot delete your own account.' });
+    }
+
+    const pool = getPool();
+    const existingRes = await pool.query<{ id: string; email: string; display_name: string }>(
+      'SELECT id, email, display_name FROM users WHERE id = $1',
+      [id]
+    );
+    if (existingRes.rows.length === 0) {
+      return reply.code(404).send({ error: 'User not found.' });
+    }
+
+    await pool.query('DELETE FROM users WHERE id = $1', [id]);
+    await recordAudit(request.currentUser!.id, 'user.delete', 'user', id, existingRes.rows[0], null);
+    return { deleted: true, id };
   });
 
   app.get('/api/admin/cycles', async (request, reply) => {
