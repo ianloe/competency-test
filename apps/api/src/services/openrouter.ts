@@ -4,11 +4,12 @@ export function stripPii(text: string): string {
   return text
     .replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, '[REDACTED_EMAIL]')
     .replace(/\b[STFG]\d{7}[A-Z]\b/gi, '[REDACTED_NRIC]')
-    .replace(/\bDT-\d{3,6}\b/gi, '[REDACTED_STAFF_ID]');
+    .replace(/\bDT-\d{3,6}\b/gi, '[REDACTED_STAFF_ID]')
+    .replace(/\b[689]\d{3}\s?\d{4}\b/g, '[REDACTED_PHONE]');
 }
 
 export function wrapUntrustedText(text: string): string {
-  const cleaned = stripPii(text)
+  const cleaned = stripPii(text.slice(0, 15000))
     .replace(/<\/?untrusted_candidate_text>/gi, '');
   return `<untrusted_candidate_text>\n${cleaned}\n</untrusted_candidate_text>`;
 }
@@ -81,6 +82,7 @@ export async function callOpenRouter(
         model: cfg.model,
         messages,
         temperature: 0.2,
+        max_tokens: 1024,
         provider: {
           data_collection: 'deny'
         }
