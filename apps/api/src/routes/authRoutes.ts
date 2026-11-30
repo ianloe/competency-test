@@ -23,18 +23,19 @@ import {
   decryptTotpSecret
 } from '../services/authCrypto.js';
 
-function getRpInfo(request: FastifyRequest) {
+function getRpInfo(request: FastifyRequest, config: AppConfig) {
   const hostHeader = request.headers.host || 'localhost:3100';
-  const hostname = hostHeader.split(':')[0];
-  const proto = (request.headers['x-forwarded-proto'] as string) || 'http';
+  const rawHostname = hostHeader.split(':')[0];
+  const safeHostname = /^[a-zA-Z0-9.-]+$/.test(rawHostname) ? rawHostname : 'localhost';
+  const proto = request.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http';
   return {
     rpName: 'D&T Competency Assessment Platform',
-    rpID: process.env.WEBAUTHN_RP_ID || hostname,
-    origin: process.env.WEBAUTHN_ORIGIN || `${proto}://${hostHeader}`
+    rpID: config.WEBAUTHN_RP_ID || safeHostname,
+    origin: config.WEBAUTHN_ORIGIN || `${proto}://${hostHeader}`
   };
 }
 
-async function issueSessionCookie(userId: string, reply: FastifyReply): Promise<void> {
+async function issueSessionCookie(userId: string, reply: FastifyReply, config: AppConfig): Promise<void> {
   const rawToken = crypto.randomBytes(32).toString('hex');
   const tokenHash = hashSessionToken(rawToken);
   const pool = getPool();
@@ -43,7 +44,7 @@ async function issueSessionCookie(userId: string, reply: FastifyReply): Promise<
      VALUES ($1, $2, NOW() + INTERVAL '7 days')`,
     [userId, tokenHash]
   );
-  const secure = process.env.COOKIE_SECURE === 'true' ? '; Secure' : '';
+  const secure = config.COOKIE_SECURE ? '; Secure' : '';
   reply.header(
     'Set-Cookie',
     `dt_session=${encodeURIComponent(rawToken)}; HttpOnly; Path=/; SameSite=Lax; Max-Age=604800${secure}`
@@ -72,10 +73,14 @@ async function verifyCurrentPassword(
   return { ok: true };
 }
 
-async function revokeAllSessionsAndRotate(userId: string, reply: FastifyReply): Promise<void> {
+async function revokeAllSessionsAndRotate(
+  userId: string,
+  reply: FastifyReply,
+  config: AppConfig
+): Promise<void> {
   const pool = getPool();
   await pool.query('DELETE FROM auth_sessions WHERE user_id = $1', [userId]);
-  await issueSessionCookie(userId, reply);
+  await issueSessionCookie(userId, reply, config);
 }
 
 export async function registerAuthRoutes(app: FastifyInstance, config: AppConfig): Promise<void> {
@@ -117,7 +122,7 @@ export async function registerAuthRoutes(app: FastifyInstance, config: AppConfig
       return { requires2fa: true, challengeId: challengeRes.rows[0].id };
     }
 
-    await issueSessionCookie(user.id, reply);
+    await issueSessionCookie(user.id, reply, config);
     await recordAudit(user.id, 'auth.login', 'user', user.id, null, { method: 'password' });
     return { authenticated: true };
   });
@@ -157,7 +162,7 @@ export async function registerAuthRoutes(app: FastifyInstance, config: AppConfig
     }
 
     await pool.query('DELETE FROM auth_challenges WHERE id = $1', [challengeId]);
-    await issueSessionCookie(chRes.rows[0].user_id, reply);
+    await issueSessionCookie(chRes.rows[0].user_id, reply, config);
     await recordAudit(chRes.rows[0].user_id, 'auth.login', 'user', chRes.rows[0].user_id, null, {
       method: 'password+2fa'
     });
@@ -243,7 +248,7 @@ export async function registerAuthRoutes(app: FastifyInstance, config: AppConfig
       'UPDATE users SET password_hash = $1, must_change_password = FALSE, updated_at = NOW() WHERE id = $2',
       [hashPassword(newPassword), request.currentUser!.id]
     );
-    await revokeAllSessionsAndRotate(request.currentUser!.id, reply);
+    await revokeAllSessionsAndRotate(request.currentUser!.id, reply, config);
     await recordAudit(request.currentUser!.id, 'auth.password_change', 'user', request.currentUser!.id, null, {});
     return { updated: true };
   });
@@ -286,7 +291,7 @@ export async function registerAuthRoutes(app: FastifyInstance, config: AppConfig
       return reply.code(400).send({ error: 'Invalid 6-digit code. Please check your authenticator app.' });
     }
     await pool.query('UPDATE users SET totp_enabled = TRUE WHERE id = $1', [request.currentUser!.id]);
-    await revokeAllSessionsAndRotate(request.currentUser!.id, reply);
+    await revokeAllSessionsAndRotate(request.currentUser!.id, reply, config);
     await recordAudit(request.currentUser!.id, 'auth.2fa.enable', 'user', request.currentUser!.id, null, {});
     return { totpEnabled: true };
   });
@@ -302,7 +307,7 @@ export async function registerAuthRoutes(app: FastifyInstance, config: AppConfig
     await pool.query('UPDATE users SET totp_enabled = FALSE, totp_secret = NULL WHERE id = $1', [
       request.currentUser!.id
     ]);
-    await revokeAllSessionsAndRotate(request.currentUser!.id, reply);
+    await revokeAllSessionsAndRotate(request.currentUser!.id, reply, config);
     await recordAudit(request.currentUser!.id, 'auth.2fa.disable', 'user', request.currentUser!.id, null, {});
     return { totpEnabled: false };
   });
@@ -316,7 +321,7 @@ export async function registerAuthRoutes(app: FastifyInstance, config: AppConfig
       return reply.code(reauth.status).send({ error: reauth.error });
     }
     const user = request.currentUser!;
-    const { rpName, rpID } = getRpInfo(request);
+    const { rpName, rpID } = getRpInfo(request, config);
     const pool = getPool();
 
     const existing = await pool.query<{ credential_id: string }>(
@@ -350,7 +355,7 @@ export async function registerAuthRoutes(app: FastifyInstance, config: AppConfig
     if (!requireAuth(request, reply)) return;
     const user = request.currentUser!;
     const { response, label = 'Passkey' } = (request.body || {}) as { response?: any; label?: string };
-    const { rpID, origin } = getRpInfo(request);
+    const { rpID, origin } = getRpInfo(request, config);
     const pool = getPool();
 
     const chRes = await pool.query<{ id: string; challenge: string }>(
@@ -413,7 +418,7 @@ export async function registerAuthRoutes(app: FastifyInstance, config: AppConfig
   if (localLoginEnabled) {
     app.post('/api/auth/passkey/login-options', async (request, reply) => {
     const { email } = (request.body || {}) as { email?: string };
-    const { rpID } = getRpInfo(request);
+    const { rpID } = getRpInfo(request, config);
     const pool = getPool();
 
     let allowCredentials: { id: string }[] | undefined;
@@ -455,7 +460,7 @@ export async function registerAuthRoutes(app: FastifyInstance, config: AppConfig
     if (!challengeId || !response) {
       return reply.code(400).send({ error: 'Challenge and credential response are required.' });
     }
-    const { rpID, origin } = getRpInfo(request);
+    const { rpID, origin } = getRpInfo(request, config);
     const pool = getPool();
 
     const chRes = await pool.query<{ id: string; challenge: string }>(
@@ -504,7 +509,7 @@ export async function registerAuthRoutes(app: FastifyInstance, config: AppConfig
     ]);
     await pool.query('DELETE FROM auth_challenges WHERE id = $1', [challengeId]);
 
-    await issueSessionCookie(cred.user_id, reply);
+    await issueSessionCookie(cred.user_id, reply, config);
     await recordAudit(cred.user_id, 'auth.login', 'user', cred.user_id, null, { method: 'passkey' });
     return { authenticated: true };
   });
