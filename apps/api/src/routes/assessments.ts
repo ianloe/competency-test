@@ -185,7 +185,7 @@ async function scoreAndFinalizeSession(sessionId: string): Promise<void> {
       return;
     }
     const sess = sessRes.rows[0];
-    if (sess.status === 'submitted') {
+    if (sess.status === 'submitted' || sess.status === 'voided') {
       await client.query('COMMIT');
       return;
     }
@@ -458,8 +458,9 @@ export async function registerAssessmentRoutes(app: FastifyInstance): Promise<vo
       primary_role_id: string | null;
       secondary_role_id: string | null;
       framework_version_id: string;
+      cycle_status: string;
     }>(
-      `SELECT a.id, a.user_id, a.primary_role_id, a.secondary_role_id, c.framework_version_id
+      `SELECT a.id, a.user_id, a.primary_role_id, a.secondary_role_id, c.framework_version_id, c.status AS cycle_status
        FROM assessment_assignments a
        JOIN assessment_cycles c ON c.id = a.cycle_id
        WHERE a.id = $1`,
@@ -473,6 +474,9 @@ export async function registerAssessmentRoutes(app: FastifyInstance): Promise<vo
     if (assignment.user_id !== userId) {
       return reply.code(403).send({ error: 'You cannot start another person\'s assessment.' });
     }
+    if (assignment.cycle_status !== 'open') {
+      return reply.code(403).send({ error: 'This assessment cycle is not currently open.' });
+    }
 
     if (tier === 'vertical') {
       if (!roleId || (roleId !== assignment.primary_role_id && roleId !== assignment.secondary_role_id)) {
@@ -484,9 +488,10 @@ export async function registerAssessmentRoutes(app: FastifyInstance): Promise<vo
     const existingSess = await pool.query<{
       id: string;
       status: string;
+      expires_at: string;
       question_order_json: SessionQuestionEntry[];
     }>(
-      `SELECT id, status, question_order_json FROM test_sessions
+      `SELECT id, status, expires_at, question_order_json FROM test_sessions
        WHERE assignment_id = $1 AND tier = $2 AND role_id IS NOT DISTINCT FROM $3 AND status != 'voided'`,
       [assignmentId, tier, tier === 'core' ? null : roleId]
     );
@@ -494,6 +499,10 @@ export async function registerAssessmentRoutes(app: FastifyInstance): Promise<vo
       const s = existingSess.rows[0];
       if (s.status === 'submitted') {
         return reply.code(409).send({ error: 'This assessment section has already been submitted.' });
+      }
+      if (s.status === 'in_progress' && isSessionExpired(new Date(s.expires_at))) {
+        await scoreAndFinalizeSession(s.id);
+        return reply.code(409).send({ error: 'This assessment section has expired and been submitted.' });
       }
       const hasLegacyEntries = s.question_order_json.some(
         (e) => e.optionOrder.length > 0 && !e.optionAliases
@@ -574,27 +583,45 @@ export async function registerAssessmentRoutes(app: FastifyInstance): Promise<vo
     const durationMinutes = tier === 'core' ? 45 : 60;
     const expiresAt = new Date(Date.now() + durationMinutes * 60 * 1000);
 
-    const insRes = await pool.query<{ id: string }>(
-      `INSERT INTO test_sessions (
-         assignment_id, tier, role_id, status, question_order_json, expires_at, framework_version_id
-       ) VALUES ($1, $2, $3, 'in_progress', $4, $5, $6)
-       RETURNING id`,
-      [
-        assignmentId,
-        tier,
-        tier === 'core' ? null : roleId,
-        JSON.stringify(finalEntries),
-        expiresAt.toISOString(),
-        assignment.framework_version_id
-      ]
-    );
+    let sessionId: string;
+    try {
+      const insRes = await pool.query<{ id: string }>(
+        `INSERT INTO test_sessions (
+           assignment_id, tier, role_id, status, question_order_json, expires_at, framework_version_id
+         ) VALUES ($1, $2, $3, 'in_progress', $4, $5, $6)
+         RETURNING id`,
+        [
+          assignmentId,
+          tier,
+          tier === 'core' ? null : roleId,
+          JSON.stringify(finalEntries),
+          expiresAt.toISOString(),
+          assignment.framework_version_id
+        ]
+      );
+      sessionId = insRes.rows[0].id;
+    } catch (err: unknown) {
+      const pgErr = err as { code?: string };
+      if (pgErr.code === '23505') {
+        const raceRes = await pool.query<{ id: string }>(
+          `SELECT id FROM test_sessions
+           WHERE assignment_id = $1 AND tier = $2 AND role_id IS NOT DISTINCT FROM $3 AND status != 'voided'
+           LIMIT 1`,
+          [assignmentId, tier, tier === 'core' ? null : roleId]
+        );
+        if (raceRes.rows.length > 0) {
+          return buildSanitizedSessionPayload(raceRes.rows[0].id);
+        }
+      }
+      throw err;
+    }
 
     await pool.query(
       `UPDATE assessment_assignments SET status = 'in_progress' WHERE id = $1 AND status = 'not_started'`,
       [assignmentId]
     );
 
-    return buildSanitizedSessionPayload(insRes.rows[0].id);
+    return buildSanitizedSessionPayload(sessionId);
   });
 
   app.get('/api/assessments/sessions/:id', async (request, reply) => {
@@ -623,6 +650,9 @@ export async function registerAssessmentRoutes(app: FastifyInstance): Promise<vo
   app.put('/api/assessments/sessions/:id/response', async (request, reply) => {
     if (!requireAuth(request, reply)) return;
     const { id } = request.params as { id: string };
+    if (!z.string().uuid().safeParse(id).success) {
+      return reply.code(400).send({ error: 'Invalid session ID.' });
+    }
     const parsed = SaveResponseSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.code(400).send({ error: 'Invalid response payload.' });
@@ -633,11 +663,13 @@ export async function registerAssessmentRoutes(app: FastifyInstance): Promise<vo
       user_id: string;
       status: string;
       expires_at: string;
+      cycle_status: string;
       question_order_json: SessionQuestionEntry[];
     }>(
-      `SELECT a.user_id, ts.status, ts.expires_at, ts.question_order_json
+      `SELECT a.user_id, ts.status, ts.expires_at, c.status AS cycle_status, ts.question_order_json
        FROM test_sessions ts
        JOIN assessment_assignments a ON a.id = ts.assignment_id
+       JOIN assessment_cycles c ON c.id = a.cycle_id
        WHERE ts.id = $1`,
       [id]
     );
@@ -646,6 +678,9 @@ export async function registerAssessmentRoutes(app: FastifyInstance): Promise<vo
     const sess = sessRes.rows[0];
     if (sess.user_id !== request.currentUser!.id) {
       return reply.code(403).send({ error: 'Access denied.' });
+    }
+    if (sess.cycle_status !== 'open') {
+      return reply.code(403).send({ error: 'This assessment cycle is closed.' });
     }
     if (sess.status !== 'in_progress') {
       return reply.code(403).send({ error: 'Session is already closed.' });
@@ -721,18 +756,33 @@ export async function registerAssessmentRoutes(app: FastifyInstance): Promise<vo
   app.post('/api/assessments/sessions/:id/submit', async (request, reply) => {
     if (!requireAuth(request, reply)) return;
     const { id } = request.params as { id: string };
+    if (!z.string().uuid().safeParse(id).success) {
+      return reply.code(400).send({ error: 'Invalid session ID.' });
+    }
     const pool = getPool();
 
-    const sessRes = await pool.query<{ user_id: string; assignment_id: string }>(
-      `SELECT a.user_id, ts.assignment_id
+    const sessRes = await pool.query<{
+      user_id: string;
+      assignment_id: string;
+      status: string;
+      cycle_status: string;
+    }>(
+      `SELECT a.user_id, ts.assignment_id, ts.status, c.status AS cycle_status
        FROM test_sessions ts
        JOIN assessment_assignments a ON a.id = ts.assignment_id
+       JOIN assessment_cycles c ON c.id = a.cycle_id
        WHERE ts.id = $1`,
       [id]
     );
     if (sessRes.rows.length === 0) return reply.code(404).send({ error: 'Session not found.' });
     if (sessRes.rows[0].user_id !== request.currentUser!.id) {
       return reply.code(403).send({ error: 'Access denied.' });
+    }
+    if (sessRes.rows[0].cycle_status !== 'open') {
+      return reply.code(403).send({ error: 'This assessment cycle is closed.' });
+    }
+    if (sessRes.rows[0].status === 'voided') {
+      return reply.code(409).send({ error: 'Session has been voided.' });
     }
 
     await scoreAndFinalizeSession(id);
