@@ -83,6 +83,9 @@ async function revokeAllSessionsAndRotate(
   await issueSessionCookie(userId, reply, config);
 }
 
+const DUMMY_PASSWORD_HASH =
+  '00000000000000000000000000000000:' + '0'.repeat(128);
+
 export async function registerAuthRoutes(app: FastifyInstance, config: AppConfig): Promise<void> {
   const localLoginEnabled = config.AUTH_MODE !== 'proxy' || config.ALLOW_LOCAL_LOGIN;
 
@@ -105,6 +108,7 @@ export async function registerAuthRoutes(app: FastifyInstance, config: AppConfig
     );
 
     if (res.rows.length === 0 || !res.rows[0].is_active || !res.rows[0].password_hash) {
+      verifyPassword(password, DUMMY_PASSWORD_HASH);
       return reply.code(401).send({ error: 'Invalid email or password.' });
     }
     const user = res.rows[0];

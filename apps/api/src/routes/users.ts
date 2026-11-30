@@ -154,6 +154,9 @@ export async function registerUserAdminRoutes(app: FastifyInstance, config: AppC
   app.patch('/api/admin/users/:id', async (request, reply) => {
     if (!requireAnyRole(['admin'], request, reply)) return;
     const { id } = request.params as { id: string };
+    if (!z.string().uuid().safeParse(id).success) {
+      return reply.code(400).send({ error: 'Invalid user ID.' });
+    }
     const parsed = UpdateUserSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.code(400).send({ error: 'Invalid user update payload.', details: parsed.error.flatten() });

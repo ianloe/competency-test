@@ -37,12 +37,23 @@ export async function buildApp() {
     ])
   );
   const app = Fastify({
+    bodyLimit: 1048576,
     logger: {
       redact: {
         paths: redactPaths,
         censor: '[REDACTED]'
       }
     }
+  });
+
+  app.setErrorHandler((err, request, reply) => {
+    request.log.error(err);
+    const statusCode = (err as { statusCode?: number }).statusCode ?? 500;
+    if (statusCode >= 500) {
+      return reply.code(500).send({ error: 'An internal server error occurred.' });
+    }
+    const message = err instanceof Error ? err.message : 'Bad request.';
+    return reply.code(statusCode).send({ error: message });
   });
 
   const allowedOrigins = new Set(

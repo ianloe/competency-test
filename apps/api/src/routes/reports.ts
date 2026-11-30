@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
 import { NON_PUNITIVE_NOTICE } from '@competency/shared';
 import { getPool } from '../db/pool.js';
 import { requireAuth } from '../auth.js';
@@ -232,6 +233,9 @@ export async function registerReportRoutes(app: FastifyInstance): Promise<void> 
   app.get('/api/reports/individual/:assignmentId', async (request, reply) => {
     if (!requireAuth(request, reply)) return;
     const { assignmentId } = request.params as { assignmentId: string };
+    if (!z.string().uuid().safeParse(assignmentId).success) {
+      return reply.code(400).send({ error: 'Invalid assignment ID.' });
+    }
     const report = await buildIndividualReportData(assignmentId);
     if (!report) return reply.code(404).send({ error: 'Report not found.' });
 

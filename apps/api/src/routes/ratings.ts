@@ -231,6 +231,9 @@ export async function registerRatingRoutes(app: FastifyInstance): Promise<void> 
   app.get('/api/ratings/manager/:assignmentId', async (request, reply) => {
     if (!requireAnyRole(['manager', 'admin'], request, reply)) return;
     const { assignmentId } = request.params as { assignmentId: string };
+    if (!z.string().uuid().safeParse(assignmentId).success) {
+      return reply.code(400).send({ error: 'Invalid assignment ID.' });
+    }
     const ctx = await getAssignmentCompetencies(assignmentId);
     if (!ctx) return reply.code(404).send({ error: 'Assignment not found.' });
 
@@ -492,6 +495,9 @@ export async function registerRatingRoutes(app: FastifyInstance): Promise<void> 
   app.post('/api/evaluations/written/:responseId/score', async (request, reply) => {
     if (!requireAnyRole(['sme_reviewer', 'admin'], request, reply)) return;
     const { responseId } = request.params as { responseId: string };
+    if (!z.string().uuid().safeParse(responseId).success) {
+      return reply.code(400).send({ error: 'Invalid response ID.' });
+    }
     const { humanScore, humanComments = '' } = (request.body || {}) as {
       humanScore?: number;
       humanComments?: string;

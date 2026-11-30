@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
 import { QuestionInputSchema } from '@competency/shared';
 import { getPool } from '../db/pool.js';
 import { requireAnyRole } from '../auth.js';
@@ -265,6 +266,9 @@ export async function registerQuestionRoutes(app: FastifyInstance): Promise<void
   app.post('/api/questions/:id/transition', async (request, reply) => {
     if (!requireAnyRole(['sme_reviewer', 'admin'], request, reply)) return;
     const { id } = request.params as { id: string };
+    if (!z.string().uuid().safeParse(id).success) {
+      return reply.code(400).send({ error: 'Invalid question ID.' });
+    }
     const { status } = (request.body || {}) as { status?: string };
     if (!status || !['draft', 'approved', 'retired'].includes(status)) {
       return reply.code(400).send({ error: 'Status must be draft, approved, or retired.' });
