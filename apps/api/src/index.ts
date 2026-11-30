@@ -45,9 +45,21 @@ export async function buildApp() {
     }
   });
 
+  const allowedOrigins = new Set(
+    (config.CORS_ALLOWED_ORIGINS || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+  );
   await app.register(cors, {
-    origin: true,
-    credentials: true
+    origin: (origin, cb) => {
+      if (!origin || allowedOrigins.size === 0) {
+        cb(null, false);
+        return;
+      }
+      cb(null, allowedOrigins.has(origin));
+    },
+    credentials: allowedOrigins.size > 0
   });
 
   // Security headers and lightweight in-memory rate limiting

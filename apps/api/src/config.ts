@@ -34,7 +34,8 @@ const ConfigSchema = z.object({
   BOOTSTRAP_ADMIN_EMAIL: z.string().email().optional(),
   BOOTSTRAP_ADMIN_PASSWORD: z.string().min(12).optional(),
   QUESTION_BANK_DIR: z.string().optional(),
-  TOTP_ENCRYPTION_KEY: z.string().min(32).optional()
+  TOTP_ENCRYPTION_KEY: z.string().min(32).optional(),
+  CORS_ALLOWED_ORIGINS: z.string().optional()
 });
 
 export type AppConfig = z.infer<typeof ConfigSchema>;
