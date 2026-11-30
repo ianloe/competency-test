@@ -181,6 +181,8 @@ body {
   .btn,
   select,
   input[type="text"],
+  input[type="email"],
+  input[type="password"],
   input[type="number"] {
     min-height: 42px;
   }
@@ -320,6 +322,8 @@ label {
 }
 
 input[type="text"],
+input[type="email"],
+input[type="password"],
 input[type="number"],
 select,
 textarea {
