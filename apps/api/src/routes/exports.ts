@@ -7,7 +7,7 @@ import { NON_PUNITIVE_NOTICE } from '@competency/shared';
 import { getPool } from '../db/pool.js';
 import { requireAuth, requireAnyRole } from '../auth.js';
 import { recordAudit } from '../audit.js';
-import { buildIndividualReportData } from './reports.js';
+import { buildIndividualReportData, redactSelfRatingsIfBlind } from './reports.js';
 import { buildOrgDashboardData } from './dashboards.js';
 
 const ExportBodySchema = z.object({ format: z.enum(['pdf', 'csv']).default('pdf') }).strict();
@@ -207,16 +207,17 @@ export async function registerExportRoutes(app: FastifyInstance): Promise<void> 
     }
     const { format } = parsedBody.data;
 
-    const report = await buildIndividualReportData(assignmentId);
-    if (!report) return reply.code(404).send({ error: 'Report not found.' });
+    const rawReport = await buildIndividualReportData(assignmentId);
+    if (!rawReport) return reply.code(404).send({ error: 'Report not found.' });
 
     const user = request.currentUser!;
-    const isSelf = report.userId === user.id;
-    const isDirectManager = user.accessRoles.includes('manager') && report.managerId === user.id;
+    const isSelf = rawReport.userId === user.id;
+    const isDirectManager = user.accessRoles.includes('manager') && rawReport.managerId === user.id;
     const isAdmin = user.accessRoles.includes('admin');
     if (!isSelf && !isDirectManager && !isAdmin) {
       return reply.code(403).send({ error: 'Access denied.' });
     }
+    const report = isDirectManager && !isSelf && !isAdmin ? redactSelfRatingsIfBlind(rawReport) : rawReport;
 
     const pool = getPool();
     const jobRes = await pool.query<{ id: string }>(

@@ -249,7 +249,9 @@ export async function registerRatingRoutes(app: FastifyInstance): Promise<void> 
       assignmentId
     ]);
 
-    const managerSubmitted = mgrRes.rows.length > 0;
+    const ratedCompIds = new Set(mgrRes.rows.map((m) => m.competency_id));
+    const managerSubmitted =
+      ctx.competencies.length > 0 && ctx.competencies.every((c) => ratedCompIds.has(c.id));
 
     // Blind rule: only expose self-ratings AFTER manager has submitted their own ratings
     let selfRatings: { competencyId: string; rating: number; evidenceNote: string }[] = [];

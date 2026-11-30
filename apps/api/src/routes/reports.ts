@@ -205,6 +205,29 @@ export async function buildIndividualReportData(assignmentId: string) {
   };
 }
 
+export function redactSelfRatingsIfBlind<
+  T extends {
+    rows: {
+      selfRating: number | null;
+      selfNote: string | null;
+      managerRating: number | null;
+      divergenceFlag: boolean;
+    }[];
+  }
+>(report: T): T {
+  const allMgrRated = report.rows.length > 0 && report.rows.every((r) => r.managerRating !== null);
+  if (allMgrRated) return report;
+  return {
+    ...report,
+    rows: report.rows.map((r) => ({
+      ...r,
+      selfRating: null,
+      selfNote: null,
+      divergenceFlag: false
+    }))
+  };
+}
+
 export async function registerReportRoutes(app: FastifyInstance): Promise<void> {
   app.get('/api/reports/individual/:assignmentId', async (request, reply) => {
     if (!requireAuth(request, reply)) return;
@@ -219,6 +242,10 @@ export async function registerReportRoutes(app: FastifyInstance): Promise<void> 
 
     if (!isSelf && !isDirectManager && !isAdmin) {
       return reply.code(403).send({ error: 'You do not have permission to view this individual report.' });
+    }
+
+    if (isDirectManager && !isSelf && !isAdmin) {
+      return redactSelfRatingsIfBlind(report);
     }
 
     return report;
