@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+const emptyToUndefined = (v: unknown) => (typeof v === 'string' && v.trim() === '' ? undefined : v);
+
 const ConfigSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
@@ -12,7 +14,7 @@ const ConfigSchema = z.object({
   TRUSTED_PROXY_EMAIL_HEADER: z.string().min(1).default('x-auth-email'),
   TRUSTED_PROXY_NAME_HEADER: z.string().min(1).default('x-auth-name'),
   TRUSTED_PROXY_SECRET_HEADER: z.string().min(1).default('x-auth-proxy-secret'),
-  TRUSTED_PROXY_SECRET: z.string().optional(),
+  TRUSTED_PROXY_SECRET: z.preprocess(emptyToUndefined, z.string().optional()),
   ALLOW_LOCAL_LOGIN: z
     .enum(['true', 'false'])
     .optional()
@@ -30,14 +32,14 @@ const ConfigSchema = z.object({
     .enum(['true', 'false'])
     .optional()
     .transform((v) => v === 'true'),
-  SEED_DEMO_PASSWORD: z.string().optional(),
-  BOOTSTRAP_ADMIN_EMAIL: z.string().email().optional(),
-  BOOTSTRAP_ADMIN_PASSWORD: z.string().min(12).optional(),
-  QUESTION_BANK_DIR: z.string().optional(),
-  TOTP_ENCRYPTION_KEY: z.string().min(32).optional(),
-  CORS_ALLOWED_ORIGINS: z.string().optional(),
-  WEBAUTHN_RP_ID: z.string().optional(),
-  WEBAUTHN_ORIGIN: z.string().optional()
+  SEED_DEMO_PASSWORD: z.preprocess(emptyToUndefined, z.string().optional()),
+  BOOTSTRAP_ADMIN_EMAIL: z.preprocess(emptyToUndefined, z.string().email().optional()),
+  BOOTSTRAP_ADMIN_PASSWORD: z.preprocess(emptyToUndefined, z.string().min(12).optional()),
+  QUESTION_BANK_DIR: z.preprocess(emptyToUndefined, z.string().optional()),
+  TOTP_ENCRYPTION_KEY: z.preprocess(emptyToUndefined, z.string().min(32).optional()),
+  CORS_ALLOWED_ORIGINS: z.preprocess(emptyToUndefined, z.string().optional()),
+  WEBAUTHN_RP_ID: z.preprocess(emptyToUndefined, z.string().optional()),
+  WEBAUTHN_ORIGIN: z.preprocess(emptyToUndefined, z.string().optional())
 });
 
 export type AppConfig = z.infer<typeof ConfigSchema>;
