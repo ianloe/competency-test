@@ -271,9 +271,15 @@ export async function registerQuestionRoutes(app: FastifyInstance): Promise<void
     }
 
     const pool = getPool();
-    const existingRes = await pool.query('SELECT id, status FROM questions WHERE id = $1', [id]);
+    const existingRes = await pool.query<{ id: string; status: string; author_id: string | null }>(
+      'SELECT id, status, author_id FROM questions WHERE id = $1',
+      [id]
+    );
     if (existingRes.rows.length === 0) {
       return reply.code(404).send({ error: 'Question not found.' });
+    }
+    if (status === 'approved' && existingRes.rows[0].author_id === request.currentUser!.id) {
+      return reply.code(403).send({ error: 'Question authors cannot approve their own questions.' });
     }
 
     const updated = await pool.query(
@@ -300,7 +306,7 @@ export async function registerQuestionRoutes(app: FastifyInstance): Promise<void
   app.post('/api/questions/bulk-approve', async (request, reply) => {
     if (!requireAnyRole(['sme_reviewer', 'admin'], request, reply)) return;
     const body = (request.body || {}) as { tier?: string; roleId?: string };
-    const conditions = [`status = 'draft'`];
+    const conditions = [`status = 'draft'`, `(author_id IS NULL OR author_id != $1)`];
     const params: unknown[] = [request.currentUser!.id];
 
     if (body.tier) {

@@ -459,10 +459,14 @@ export async function registerRatingRoutes(app: FastifyInstance): Promise<void> 
               we.human_score, we.human_comments, we.status, we.reviewed_at
        FROM written_evaluations we
        JOIN test_responses tr ON tr.id = we.response_id
+       JOIN test_sessions ts ON ts.id = tr.session_id
+       JOIN assessment_assignments a ON a.id = ts.assignment_id
        JOIN questions q ON q.id = tr.question_id
        JOIN competencies c ON c.id = q.competency_id
        LEFT JOIN roles r ON r.id = q.role_id
-       ORDER BY we.status ASC, tr.updated_at DESC`
+       WHERE a.user_id != $1
+       ORDER BY we.status ASC, tr.updated_at DESC`,
+      [request.currentUser!.id]
     );
 
     return {
@@ -497,11 +501,22 @@ export async function registerRatingRoutes(app: FastifyInstance): Promise<void> 
     }
 
     const pool = getPool();
-    const existingRes = await pool.query('SELECT * FROM written_evaluations WHERE response_id = $1', [responseId]);
+    const existingRes = await pool.query(
+      `SELECT we.*, a.user_id AS candidate_user_id
+       FROM written_evaluations we
+       JOIN test_responses tr ON tr.id = we.response_id
+       JOIN test_sessions ts ON ts.id = tr.session_id
+       JOIN assessment_assignments a ON a.id = ts.assignment_id
+       WHERE we.response_id = $1`,
+      [responseId]
+    );
     if (existingRes.rows.length === 0) {
       return reply.code(404).send({ error: 'Written evaluation record not found.' });
     }
     const existing = existingRes.rows[0];
+    if (existing.candidate_user_id === request.currentUser!.id) {
+      return reply.code(403).send({ error: 'You cannot mark your own written response.' });
+    }
     const nextStatus =
       existing.ai_proposed_score !== null && Number(existing.ai_proposed_score) !== humanScore
         ? 'overridden'
