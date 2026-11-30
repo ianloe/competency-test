@@ -57,11 +57,29 @@ export async function buildApp() {
     reply.header('X-Frame-Options', 'DENY');
     reply.header('Referrer-Policy', 'no-referrer');
 
-    if (request.url.startsWith('/api/')) {
-      const isHeavy = request.url.startsWith('/api/ai/') || request.url.startsWith('/api/exports/');
-      const limit = isHeavy ? 30 : 200;
-      const key = `${request.ip}:${isHeavy ? 'heavy' : 'api'}`;
+    let normalizedPath: string;
+    try {
+      normalizedPath = decodeURIComponent(request.url.split('?')[0]).replace(/\/+/g, '/').toLowerCase();
+    } catch {
+      return reply.code(400).send({ error: 'Malformed request URL.' });
+    }
+
+    if (normalizedPath.startsWith('/api/')) {
+      const isAuth =
+        normalizedPath === '/api/auth/login' ||
+        normalizedPath === '/api/auth/2fa/verify' ||
+        normalizedPath === '/api/auth/passkey/login-options' ||
+        normalizedPath === '/api/auth/passkey/login-verify';
+      const isHeavy = normalizedPath.startsWith('/api/ai/') || normalizedPath.startsWith('/api/exports/');
+      const limit = isAuth ? 15 : isHeavy ? 30 : 200;
+      const bucketType = isAuth ? 'auth' : isHeavy ? 'heavy' : 'api';
+      const key = `${request.ip}:${bucketType}`;
       const now = Date.now();
+      if (rateBuckets.size > 10_000) {
+        for (const [k, b] of rateBuckets.entries()) {
+          if (now > b.resetAt) rateBuckets.delete(k);
+        }
+      }
       const bucket = rateBuckets.get(key);
       if (!bucket || now > bucket.resetAt) {
         rateBuckets.set(key, { count: 1, resetAt: now + 60_000 });
@@ -75,8 +93,7 @@ export async function buildApp() {
 
     await attachUser(request, config);
 
-    if (request.currentUser?.mustChangePassword && request.url.startsWith('/api/')) {
-      const reqPath = request.url.split('?')[0];
+    if (request.currentUser?.mustChangePassword && normalizedPath.startsWith('/api/')) {
       const allowedPaths = new Set([
         '/api/health',
         '/api/me',
@@ -85,7 +102,7 @@ export async function buildApp() {
         '/api/auth/login',
         '/api/auth/2fa/verify'
       ]);
-      if (!allowedPaths.has(reqPath)) {
+      if (!allowedPaths.has(normalizedPath)) {
         return reply.code(403).send({
           error: 'You must change your password before accessing other endpoints.',
           code: 'MUST_CHANGE_PASSWORD'

@@ -117,6 +117,14 @@ export async function registerAuthRoutes(app: FastifyInstance, config: AppConfig
     const storedSecret = userRes.rows[0]?.totp_secret;
     const secret = storedSecret ? decryptTotpSecret(storedSecret, config.TOTP_ENCRYPTION_KEY) : null;
     if (!secret || !verifyTotpCode(secret, code)) {
+      const upd = await pool.query<{ attempts: number }>(
+        `UPDATE auth_challenges SET attempts = attempts + 1 WHERE id = $1 RETURNING attempts`,
+        [challengeId]
+      );
+      if ((upd.rows[0]?.attempts ?? 0) >= 5) {
+        await pool.query('DELETE FROM auth_challenges WHERE id = $1', [challengeId]);
+        return reply.code(401).send({ error: 'Too many invalid 2FA attempts. Please sign in again.' });
+      }
       return reply.code(401).send({ error: 'Invalid 2FA verification code.' });
     }
 
