@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import type { AccessRole } from '@competency/shared';
 import { getPool } from './db/pool.js';
@@ -48,10 +49,19 @@ export async function attachUser(request: FastifyRequest, config: AppConfig): Pr
       email = headerEmail.trim().toLowerCase();
     }
   } else if (!userId && config.AUTH_MODE === 'proxy') {
-    const emailHeader = config.TRUSTED_PROXY_EMAIL_HEADER.toLowerCase();
-    const raw = request.headers[emailHeader];
-    if (typeof raw === 'string' && raw.trim()) {
-      email = raw.trim().toLowerCase();
+    const secretHeader = config.TRUSTED_PROXY_SECRET_HEADER.toLowerCase();
+    const providedSecret = request.headers[secretHeader];
+    const expectedSecret = config.TRUSTED_PROXY_SECRET;
+    if (typeof providedSecret === 'string' && expectedSecret) {
+      const providedBuf = Buffer.from(providedSecret, 'utf8');
+      const expectedBuf = Buffer.from(expectedSecret, 'utf8');
+      if (providedBuf.length === expectedBuf.length && crypto.timingSafeEqual(providedBuf, expectedBuf)) {
+        const emailHeader = config.TRUSTED_PROXY_EMAIL_HEADER.toLowerCase();
+        const raw = request.headers[emailHeader];
+        if (typeof raw === 'string' && raw.trim()) {
+          email = raw.trim().toLowerCase();
+        }
+      }
     }
   }
 

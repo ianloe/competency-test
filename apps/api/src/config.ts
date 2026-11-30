@@ -11,6 +11,12 @@ const ConfigSchema = z.object({
   AUTH_MODE: z.enum(['password', 'proxy', 'dev']).default('password'),
   TRUSTED_PROXY_EMAIL_HEADER: z.string().min(1).default('x-auth-email'),
   TRUSTED_PROXY_NAME_HEADER: z.string().min(1).default('x-auth-name'),
+  TRUSTED_PROXY_SECRET_HEADER: z.string().min(1).default('x-auth-proxy-secret'),
+  TRUSTED_PROXY_SECRET: z.string().optional(),
+  ALLOW_LOCAL_LOGIN: z
+    .enum(['true', 'false'])
+    .optional()
+    .transform((v) => v === 'true'),
   COOKIE_SECURE: z
     .enum(['true', 'false'])
     .optional()
@@ -41,6 +47,9 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   const cfg = parsed.data;
   if (cfg.NODE_ENV === 'production' && cfg.AUTH_MODE === 'dev') {
     throw new Error('Fatal: AUTH_MODE=dev is forbidden when NODE_ENV=production.');
+  }
+  if (cfg.AUTH_MODE === 'proxy' && (!cfg.TRUSTED_PROXY_SECRET || cfg.TRUSTED_PROXY_SECRET.length < 32)) {
+    throw new Error('Fatal: TRUSTED_PROXY_SECRET (minimum 32 characters) is required when AUTH_MODE=proxy.');
   }
 
   return cfg;

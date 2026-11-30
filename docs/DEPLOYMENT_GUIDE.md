@@ -25,7 +25,26 @@ On startup, the `app` container automatically runs PostgreSQL migrations and ide
 - **PostgreSQL:** Back up the `pgdata` volume regularly using `pg_dump`.
 - **Exports:** Generated A4 PDF and CSV files are stored in the `exports_data` volume (`/app/data/exports`).
 
-## 5. Security Checklist
+## 5. Reverse Proxy Example (Nginx)
+When `AUTH_MODE=proxy`, always strip any client-supplied identity and proxy secret headers before injecting your verified corporate identity and `TRUSTED_PROXY_SECRET` (minimum 32 characters):
+
+```nginx
+location / {
+  proxy_pass http://127.0.0.1:3100;
+  proxy_set_header Host $host;
+  proxy_set_header X-Forwarded-Proto $scheme;
+
+  # Strip untrusted client headers
+  proxy_set_header X-Auth-Email "";
+  proxy_set_header X-Auth-Proxy-Secret "";
+
+  # Inject authenticated user email and shared proxy secret
+  proxy_set_header X-Auth-Email $remote_user;
+  proxy_set_header X-Auth-Proxy-Secret "replace-with-32-plus-char-random-secret";
+}
+```
+
+## 6. Security Checklist
 - Never run `AUTH_MODE=dev` in production.
-- Ensure your reverse proxy strips any client-supplied `X-Auth-Email` headers before injecting the verified corporate identity header.
+- In `AUTH_MODE=proxy`, set `TRUSTED_PROXY_SECRET` to at least 32 random characters and ensure your reverse proxy strips any client-supplied `X-Auth-Email` and `X-Auth-Proxy-Secret` headers before injecting verified values.
 - Keep `OPENROUTER_API_KEY` solely in server environment variables.

@@ -25,7 +25,24 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export async function buildApp() {
   const config = loadConfig();
   await ensureBootstrapAdmin(config);
-  const app = Fastify({ logger: true });
+  const redactPaths = Array.from(
+    new Set([
+      `req.headers["${config.TRUSTED_PROXY_SECRET_HEADER.toLowerCase()}"]`,
+      `req.headers["${config.TRUSTED_PROXY_EMAIL_HEADER.toLowerCase()}"]`,
+      'req.headers["x-auth-proxy-secret"]',
+      'req.headers["x-auth-email"]',
+      'req.headers.cookie',
+      'req.headers.authorization'
+    ])
+  );
+  const app = Fastify({
+    logger: {
+      redact: {
+        paths: redactPaths,
+        censor: '[REDACTED]'
+      }
+    }
+  });
 
   await app.register(cors, {
     origin: true,
@@ -133,7 +150,7 @@ export async function buildApp() {
   await registerAiRoutes(app);
   await registerGovernanceRoutes(app);
   await registerUserAdminRoutes(app, config);
-  await registerAuthRoutes(app);
+  await registerAuthRoutes(app, config);
 
   // Serve compiled React static assets in production
   const webDistDir = path.resolve(__dirname, '../../web/dist');

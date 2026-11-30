@@ -10,6 +10,7 @@ import {
 import { getPool } from '../db/pool.js';
 import { requireAuth } from '../auth.js';
 import { recordAudit } from '../audit.js';
+import type { AppConfig } from '../config.js';
 import {
   verifyPassword,
   hashPassword,
@@ -47,8 +48,11 @@ async function issueSessionCookie(userId: string, reply: FastifyReply): Promise<
   );
 }
 
-export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
-  app.post('/api/auth/login', async (request, reply) => {
+export async function registerAuthRoutes(app: FastifyInstance, config: AppConfig): Promise<void> {
+  const localLoginEnabled = config.AUTH_MODE !== 'proxy' || config.ALLOW_LOCAL_LOGIN;
+
+  if (localLoginEnabled) {
+    app.post('/api/auth/login', async (request, reply) => {
     const { email, password } = (request.body || {}) as { email?: string; password?: string };
     if (!email || !password) {
       return reply.code(400).send({ error: 'Email and password are required.' });
@@ -120,6 +124,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     });
     return { authenticated: true };
   });
+  } // end if (localLoginEnabled) for password/2fa login
 
   app.post('/api/auth/logout', async (request, reply) => {
     const cookies = parseCookies(request.headers.cookie);
@@ -333,7 +338,8 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
   });
 
   // WebAuthn Passkey Sign-In
-  app.post('/api/auth/passkey/login-options', async (request, reply) => {
+  if (localLoginEnabled) {
+    app.post('/api/auth/passkey/login-options', async (request, reply) => {
     const { email } = (request.body || {}) as { email?: string };
     const { rpID } = getRpInfo(request);
     const pool = getPool();
@@ -430,4 +436,5 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     await recordAudit(cred.user_id, 'auth.login', 'user', cred.user_id, null, { method: 'passkey' });
     return { authenticated: true };
   });
+  }
 }
