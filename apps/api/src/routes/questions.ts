@@ -3,6 +3,7 @@ import { QuestionInputSchema } from '@competency/shared';
 import { getPool } from '../db/pool.js';
 import { requireAnyRole } from '../auth.js';
 import { recordAudit } from '../audit.js';
+import { csvCell } from '../utils/csv.js';
 
 interface RawQuestionRow {
   id: string;
@@ -42,10 +43,7 @@ function computeFlagStatus(
 }
 
 function escapeCsvField(val: string): string {
-  if (val.includes('"') || val.includes(',') || val.includes('\n')) {
-    return `"${val.replace(/"/g, '""')}"`;
-  }
-  return val;
+  return csvCell(val);
 }
 
 function parseCsvLine(line: string): string[] {

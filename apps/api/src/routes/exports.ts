@@ -9,6 +9,7 @@ import { requireAuth, requireAnyRole } from '../auth.js';
 import { recordAudit } from '../audit.js';
 import { buildIndividualReportData, redactSelfRatingsIfBlind } from './reports.js';
 import { buildOrgDashboardData } from './dashboards.js';
+import { csvCell } from '../utils/csv.js';
 
 const ExportBodySchema = z.object({ format: z.enum(['pdf', 'csv']).default('pdf') }).strict();
 const UuidParamSchema = z.string().uuid();
@@ -26,14 +27,6 @@ function resolveContainedExportPath(filePath: string): string {
     throw new Error('EXPORT_PATH_OUTSIDE_BASE');
   }
   return resolved;
-}
-
-function csvCell(val: unknown): string {
-  const s = val === null || val === undefined ? '' : String(val);
-  if (s.includes('"') || s.includes(',') || s.includes('\n')) {
-    return `"${s.replace(/"/g, '""')}"`;
-  }
-  return s;
 }
 
 async function generatePdfBuffer(buildFn: (doc: PDFKit.PDFDocument) => void): Promise<Buffer> {
@@ -230,9 +223,10 @@ export async function registerExportRoutes(app: FastifyInstance): Promise<void> 
     const filePath = resolveContainedExportPath(path.join(getExportDir(), filename));
 
     if (format === 'csv') {
+      const safeStaff = report.staffName.replace(/[\r\n]+/g, ' ').replace(/^[=+\-@]/, "'$&");
       const lines = [
         `# ${NON_PUNITIVE_NOTICE}`,
-        `# Staff: ${report.staffName} | Cycle: ${report.cycleName} | Framework v${report.frameworkVersionNumber}`,
+        `# Staff: ${safeStaff} | Cycle: ${report.cycleName} | Framework v${report.frameworkVersionNumber}`,
         'Tier,Competency,Target,TestLevel_Indicative,TestPct,SelfRating,ManagerRating,Gap,DivergenceFlag'
       ];
       for (const r of report.rows) {
