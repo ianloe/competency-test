@@ -4,6 +4,7 @@ import { getPool } from '../db/pool.js';
 import { requireAnyRole } from '../auth.js';
 import { recordAudit } from '../audit.js';
 import { hashPassword } from '../services/authCrypto.js';
+import type { AppConfig } from '../config.js';
 
 const AccessRoleEnum = z.enum(['staff', 'manager', 'sme_reviewer', 'admin', 'leadership']);
 
@@ -23,7 +24,7 @@ const UpdateUserSchema = CreateUserSchema.partial().extend({
   isActive: z.boolean().optional()
 });
 
-export async function registerUserAdminRoutes(app: FastifyInstance): Promise<void> {
+export async function registerUserAdminRoutes(app: FastifyInstance, config: AppConfig): Promise<void> {
   app.get('/api/admin/users', async (request, reply) => {
     if (!requireAnyRole(['admin'], request, reply)) return;
     const pool = getPool();
@@ -80,17 +81,22 @@ export async function registerUserAdminRoutes(app: FastifyInstance): Promise<voi
       return reply.code(400).send({ error: 'Invalid user payload.', details: parsed.error.flatten() });
     }
     const d = parsed.data;
+    if (config.AUTH_MODE !== 'proxy' && !d.password) {
+      return reply.code(400).send({ error: 'Temporary password is required in password mode.' });
+    }
+
     const pool = getPool();
     const client = await pool.connect();
 
     try {
       await client.query('BEGIN');
-      const pwHash = hashPassword(d.password || 'Password123!');
+      const pwHash = d.password ? hashPassword(d.password) : null;
+      const mustChangePassword = Boolean(d.password);
       const ins = await client.query<{ id: string }>(
         `INSERT INTO users (
            email, display_name, staff_code, department_function,
-           manager_id, primary_role_id, secondary_role_id, password_hash, is_active
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, TRUE)
+           manager_id, primary_role_id, secondary_role_id, password_hash, must_change_password, is_active
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, TRUE)
          RETURNING id`,
         [
           d.email.trim().toLowerCase(),
@@ -100,7 +106,8 @@ export async function registerUserAdminRoutes(app: FastifyInstance): Promise<voi
           d.managerId ?? null,
           d.primaryRoleId ?? null,
           d.secondaryRoleId ?? null,
-          pwHash
+          pwHash,
+          mustChangePassword
         ]
       );
       const userId = ins.rows[0].id;

@@ -7,6 +7,7 @@ import fastifyStatic from '@fastify/static';
 import { attachUser, requireAuth } from './auth.js';
 import { loadConfig } from './config.js';
 import { getPool } from './db/pool.js';
+import { ensureBootstrapAdmin } from './db/bootstrap.js';
 import { registerFrameworkRoutes } from './routes/framework.js';
 import { registerQuestionRoutes } from './routes/questions.js';
 import { registerAssessmentRoutes } from './routes/assessments.js';
@@ -23,6 +24,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 export async function buildApp() {
   const config = loadConfig();
+  await ensureBootstrapAdmin(config);
   const app = Fastify({ logger: true });
 
   await app.register(cors, {
@@ -54,6 +56,24 @@ export async function buildApp() {
     }
 
     await attachUser(request, config);
+
+    if (request.currentUser?.mustChangePassword && request.url.startsWith('/api/')) {
+      const reqPath = request.url.split('?')[0];
+      const allowedPaths = new Set([
+        '/api/health',
+        '/api/me',
+        '/api/auth/logout',
+        '/api/auth/change-password',
+        '/api/auth/login',
+        '/api/auth/2fa/verify'
+      ]);
+      if (!allowedPaths.has(reqPath)) {
+        return reply.code(403).send({
+          error: 'You must change your password before accessing other endpoints.',
+          code: 'MUST_CHANGE_PASSWORD'
+        });
+      }
+    }
   });
 
   app.get('/api/health', async () => {
@@ -112,7 +132,7 @@ export async function buildApp() {
   await registerExportRoutes(app);
   await registerAiRoutes(app);
   await registerGovernanceRoutes(app);
-  await registerUserAdminRoutes(app);
+  await registerUserAdminRoutes(app, config);
   await registerAuthRoutes(app);
 
   // Serve compiled React static assets in production

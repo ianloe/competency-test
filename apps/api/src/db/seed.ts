@@ -1,5 +1,7 @@
 import { getPool, closePool } from './pool.js';
 import { hashPassword } from '../services/authCrypto.js';
+import { loadConfig } from '../config.js';
+import { disableExampleOrgAccounts, ensureBootstrapAdmin } from './bootstrap.js';
 import { CORE_COMPETENCIES, VERTICAL_ROLES, DEV_USERS } from './seedData.js';
 import { DOMAIN_ROLES } from './seedDomainRoles.js';
 import { CORE_DRAFT_QUESTIONS } from './seedQuestionsCore.js';
@@ -12,6 +14,7 @@ import { DATA_GOV_DRAFT_QUESTIONS } from './seedQuestionsDataGov.js';
 import { DOMAIN_DRAFT_QUESTIONS } from './seedQuestionsDomain.js';
 
 export async function runSeed(): Promise<void> {
+  const config = loadConfig();
   const pool = getPool();
   const client = await pool.connect();
 
@@ -141,50 +144,47 @@ export async function runSeed(): Promise<void> {
       }
     }
 
-    // 4. Seed fictitious dev users (with default dev password Password123!)
-    const defaultPwHash = hashPassword('Password123!');
+    // 4. Demo data (only when SEED_DEMO_DATA=true in non-production, and only if no users exist yet)
     const userIds: Record<string, string> = {};
-    for (const u of DEV_USERS) {
-      const existingUser = await client.query<{ id: string; password_hash: string | null }>(
-        'SELECT id, password_hash FROM users WHERE email = $1',
-        [u.email]
+    if (config.SEED_DEMO_DATA && config.NODE_ENV !== 'production') {
+      if (!config.SEED_DEMO_PASSWORD) {
+        throw new Error('SEED_DEMO_PASSWORD is required when SEED_DEMO_DATA=true');
+      }
+      const existingUsersRes = await client.query<{ count: string }>(
+        'SELECT COUNT(*)::text AS count FROM users'
       );
-      let userId: string;
-      if (existingUser.rows.length === 0) {
-        const primaryId = u.primaryRoleSlug ? roleIds[u.primaryRoleSlug] ?? null : null;
-        const secondaryId = u.secondaryRoleSlug ? roleIds[u.secondaryRoleSlug] ?? null : null;
-        const res = await client.query<{ id: string }>(
-          `INSERT INTO users (email, display_name, staff_code, department_function, primary_role_id, secondary_role_id, password_hash)
-           VALUES ($1, $2, $3, $4, $5, $6, $7)
-           RETURNING id`,
-          [u.email, u.displayName, u.staffCode, u.departmentFunction, primaryId, secondaryId, defaultPwHash]
-        );
-        userId = res.rows[0].id;
-      } else {
-        userId = existingUser.rows[0].id;
-        if (!existingUser.rows[0].password_hash) {
-          await client.query('UPDATE users SET password_hash = $1 WHERE id = $2', [defaultPwHash, userId]);
+      if (Number(existingUsersRes.rows[0].count) === 0) {
+        const defaultPwHash = hashPassword(config.SEED_DEMO_PASSWORD);
+        for (const u of DEV_USERS) {
+          const primaryId = u.primaryRoleSlug ? roleIds[u.primaryRoleSlug] ?? null : null;
+          const secondaryId = u.secondaryRoleSlug ? roleIds[u.secondaryRoleSlug] ?? null : null;
+          const res = await client.query<{ id: string }>(
+            `INSERT INTO users (email, display_name, staff_code, department_function, primary_role_id, secondary_role_id, password_hash)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)
+             RETURNING id`,
+            [u.email, u.displayName, u.staffCode, u.departmentFunction, primaryId, secondaryId, defaultPwHash]
+          );
+          const userId = res.rows[0].id;
+          userIds[u.email] = userId;
+
+          for (const role of u.accessRoles) {
+            await client.query(
+              `INSERT INTO user_access_roles (user_id, access_role)
+               VALUES ($1, $2)
+               ON CONFLICT (user_id, access_role) DO NOTHING`,
+              [userId, role]
+            );
+          }
         }
-      }
-      userIds[u.email] = userId;
 
-      for (const role of u.accessRoles) {
-        await client.query(
-          `INSERT INTO user_access_roles (user_id, access_role)
-           VALUES ($1, $2)
-           ON CONFLICT (user_id, access_role) DO NOTHING`,
-          [userId, role]
-        );
-      }
-    }
-
-    // Link managers
-    for (const u of DEV_USERS) {
-      if (u.managerEmail && userIds[u.managerEmail]) {
-        await client.query(
-          `UPDATE users SET manager_id = $1 WHERE id = $2 AND manager_id IS NULL`,
-          [userIds[u.managerEmail], userIds[u.email]]
-        );
+        for (const u of DEV_USERS) {
+          if (u.managerEmail && userIds[u.managerEmail]) {
+            await client.query(
+              `UPDATE users SET manager_id = $1 WHERE id = $2 AND manager_id IS NULL`,
+              [userIds[u.managerEmail], userIds[u.email]]
+            );
+          }
+        }
       }
     }
 
@@ -252,29 +252,35 @@ export async function runSeed(): Promise<void> {
       console.log(`Seeded ${grp.questions.length} draft questions for ${grp.label}.`);
     }
 
-    // 6. Seed an initial open demo assessment cycle if none exists
-    const existingCycles = await client.query<{ count: string }>(
-      'SELECT COUNT(*)::text AS count FROM assessment_cycles'
-    );
-    if (Number(existingCycles.rows[0].count) === 0) {
-      const adminId = userIds['mei.ling@example.org'] ?? null;
-      const cycleRes = await client.query<{ id: string }>(
-        `INSERT INTO assessment_cycles (name, framework_version_id, starts_at, ends_at, status, created_by)
-         VALUES ('2026 H2 D&T Competency Cycle', $1, NOW() - INTERVAL '1 day', NOW() + INTERVAL '60 days', 'open', $2)
-         RETURNING id`,
-        [frameworkVersionId, adminId]
+    // 6. Seed an initial open demo assessment cycle only when SEED_DEMO_DATA=true in non-production
+    if (config.SEED_DEMO_DATA && config.NODE_ENV !== 'production') {
+      const existingCycles = await client.query<{ count: string }>(
+        'SELECT COUNT(*)::text AS count FROM assessment_cycles'
       );
-      const cycleId = cycleRes.rows[0].id;
-      await client.query(
-        `INSERT INTO assessment_assignments (cycle_id, user_id, primary_role_id, secondary_role_id)
-         SELECT $1, id, primary_role_id, secondary_role_id FROM users WHERE is_active = TRUE
-         ON CONFLICT (cycle_id, user_id) DO NOTHING`,
-        [cycleId]
-      );
-      console.log('Seeded initial open assessment cycle.');
+      if (Number(existingCycles.rows[0].count) === 0) {
+        const adminId = userIds['mei.ling@example.org'] ?? null;
+        const cycleRes = await client.query<{ id: string }>(
+          `INSERT INTO assessment_cycles (name, framework_version_id, starts_at, ends_at, status, created_by)
+           VALUES ('2026 H2 D&T Competency Cycle', $1, NOW() - INTERVAL '1 day', NOW() + INTERVAL '60 days', 'open', $2)
+           RETURNING id`,
+          [frameworkVersionId, adminId]
+        );
+        const cycleId = cycleRes.rows[0].id;
+        await client.query(
+          `INSERT INTO assessment_assignments (cycle_id, user_id, primary_role_id, secondary_role_id)
+           SELECT $1, id, primary_role_id, secondary_role_id FROM users WHERE is_active = TRUE
+           ON CONFLICT (cycle_id, user_id) DO NOTHING`,
+          [cycleId]
+        );
+        console.log('Seeded initial open assessment cycle.');
+      }
     }
 
     await client.query('COMMIT');
+    if (config.NODE_ENV === 'production') {
+      await disableExampleOrgAccounts();
+    }
+    await ensureBootstrapAdmin(config);
     console.log('Seed completed successfully.');
   } catch (err) {
     await client.query('ROLLBACK');

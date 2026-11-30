@@ -188,10 +188,10 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(400).send({ error: 'New password must be at least 8 characters.' });
     }
     const pool = getPool();
-    await pool.query('UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2', [
-      hashPassword(newPassword),
-      request.currentUser!.id
-    ]);
+    await pool.query(
+      'UPDATE users SET password_hash = $1, must_change_password = FALSE, updated_at = NOW() WHERE id = $2',
+      [hashPassword(newPassword), request.currentUser!.id]
+    );
     await recordAudit(request.currentUser!.id, 'auth.password_change', 'user', request.currentUser!.id, null, {});
     return { updated: true };
   });

@@ -19,7 +19,14 @@ const ConfigSchema = z.object({
   OPENROUTER_MODEL: z.string().optional().default(''),
   OPENROUTER_SITE_URL: z.string().optional().default('http://localhost:3100'),
   OPENROUTER_APP_NAME: z.string().optional().default('D&T Competency Assessment Platform'),
-  DEFAULT_RETENTION_DAYS: z.coerce.number().int().min(1).default(730)
+  DEFAULT_RETENTION_DAYS: z.coerce.number().int().min(1).default(730),
+  SEED_DEMO_DATA: z
+    .enum(['true', 'false'])
+    .optional()
+    .transform((v) => v === 'true'),
+  SEED_DEMO_PASSWORD: z.string().optional(),
+  BOOTSTRAP_ADMIN_EMAIL: z.string().email().optional(),
+  BOOTSTRAP_ADMIN_PASSWORD: z.string().min(12).optional()
 });
 
 export type AppConfig = z.infer<typeof ConfigSchema>;

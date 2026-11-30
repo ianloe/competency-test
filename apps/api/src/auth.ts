@@ -12,6 +12,7 @@ export interface AuthenticatedUser {
   primaryRoleId: string | null;
   secondaryRoleId: string | null;
   accessRoles: AccessRole[];
+  mustChangePassword: boolean;
 }
 
 declare module 'fastify' {
@@ -63,11 +64,12 @@ export async function attachUser(request: FastifyRequest, config: AppConfig): Pr
     department_function: string;
     primary_role_id: string | null;
     secondary_role_id: string | null;
+    must_change_password: boolean;
   }>(
     userId
-      ? `SELECT id, email, display_name, department_function, primary_role_id, secondary_role_id
+      ? `SELECT id, email, display_name, department_function, primary_role_id, secondary_role_id, must_change_password
          FROM users WHERE id = $1 AND is_active = TRUE`
-      : `SELECT id, email, display_name, department_function, primary_role_id, secondary_role_id
+      : `SELECT id, email, display_name, department_function, primary_role_id, secondary_role_id, must_change_password
          FROM users WHERE LOWER(email) = $1 AND is_active = TRUE`,
     [userId || email]
   );
@@ -87,7 +89,8 @@ export async function attachUser(request: FastifyRequest, config: AppConfig): Pr
     departmentFunction: row.department_function,
     primaryRoleId: row.primary_role_id,
     secondaryRoleId: row.secondary_role_id,
-    accessRoles: rolesRes.rows.map((r) => r.access_role)
+    accessRoles: rolesRes.rows.map((r) => r.access_role),
+    mustChangePassword: row.must_change_password
   };
 }
 
