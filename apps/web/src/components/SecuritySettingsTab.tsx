@@ -14,7 +14,10 @@ export default function SecuritySettingsTab({ apiFetch, currentUser, onProfileUp
   const [passkeys, setPasskeys] = useState<{ id: string; label: string; created_at: string }[]>([]);
   const [setupData, setSetupData] = useState<{ secret: string; otpauthUri: string; qrDataUrl?: string } | null>(null);
   const [totpCode, setTotpCode] = useState('');
+  const [twoFaCurrentPassword, setTwoFaCurrentPassword] = useState('');
   const [pkLabel, setPkLabel] = useState('My Device Passkey');
+  const [pkCurrentPassword, setPkCurrentPassword] = useState('');
+  const [pwCurrentPassword, setPwCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
@@ -37,7 +40,11 @@ export default function SecuritySettingsTab({ apiFetch, currentUser, onProfileUp
     setMsg('');
     setErr('');
     try {
-      const data = await apiFetch('/api/auth/2fa/setup', { method: 'POST', body: '{}' });
+      const data = await apiFetch('/api/auth/2fa/setup', {
+        method: 'POST',
+        body: JSON.stringify({ currentPassword: twoFaCurrentPassword })
+      });
+      setTwoFaCurrentPassword('');
       setSetupData(data);
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Failed to start 2FA setup.');
@@ -65,9 +72,17 @@ export default function SecuritySettingsTab({ apiFetch, currentUser, onProfileUp
   const handleDisable2fa = async () => {
     setMsg('');
     setErr('');
-    await apiFetch('/api/auth/2fa/disable', { method: 'POST', body: '{}' });
-    setMsg('Two-factor authentication disabled.');
-    await load();
+    try {
+      await apiFetch('/api/auth/2fa/disable', {
+        method: 'POST',
+        body: JSON.stringify({ currentPassword: twoFaCurrentPassword })
+      });
+      setTwoFaCurrentPassword('');
+      setMsg('Two-factor authentication disabled.');
+      await load();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Failed to disable 2FA.');
+    }
   };
 
   const handleRegisterPasskey = async () => {
@@ -76,13 +91,14 @@ export default function SecuritySettingsTab({ apiFetch, currentUser, onProfileUp
     try {
       const options = await apiFetch('/api/auth/passkey/register-options', {
         method: 'POST',
-        body: '{}'
+        body: JSON.stringify({ currentPassword: pkCurrentPassword })
       });
       const attResp = await startRegistration({ optionsJSON: options });
       await apiFetch('/api/auth/passkey/register-verify', {
         method: 'POST',
         body: JSON.stringify({ response: attResp, label: pkLabel || 'Passkey' })
       });
+      setPkCurrentPassword('');
       setMsg('Passkey registered successfully.');
       await load();
     } catch (e) {
@@ -97,8 +113,9 @@ export default function SecuritySettingsTab({ apiFetch, currentUser, onProfileUp
     try {
       await apiFetch('/api/auth/change-password', {
         method: 'POST',
-        body: JSON.stringify({ newPassword })
+        body: JSON.stringify({ currentPassword: pwCurrentPassword, newPassword })
       });
+      setPwCurrentPassword('');
       setNewPassword('');
       setMsg('Password updated.');
     } catch (e) {
@@ -185,8 +202,17 @@ export default function SecuritySettingsTab({ apiFetch, currentUser, onProfileUp
             value={pkLabel}
             onChange={(e) => setPkLabel(e.target.value)}
             placeholder="Passkey label (e.g. Work MacBook)"
-            style={{ maxWidth: 260 }}
+            style={{ maxWidth: 240 }}
             aria-label="Passkey label"
+          />
+          <input
+            type="password"
+            value={pkCurrentPassword}
+            onChange={(e) => setPkCurrentPassword(e.target.value)}
+            placeholder="Current password"
+            autoComplete="current-password"
+            style={{ maxWidth: 220 }}
+            aria-label="Current password for passkey actions"
           />
           <button type="button" className="btn" onClick={handleRegisterPasskey}>
             Register New Passkey
@@ -212,8 +238,19 @@ export default function SecuritySettingsTab({ apiFetch, currentUser, onProfileUp
                       type="button"
                       className="btn btn-secondary"
                       onClick={async () => {
-                        await apiFetch(`/api/auth/passkey/${pk.id}`, { method: 'DELETE' });
-                        await load();
+                        setMsg('');
+                        setErr('');
+                        try {
+                          await apiFetch(`/api/auth/passkey/${pk.id}`, {
+                            method: 'DELETE',
+                            headers: { 'x-current-password': pkCurrentPassword }
+                          });
+                          setPkCurrentPassword('');
+                          setMsg('Passkey removed.');
+                          await load();
+                        } catch (e) {
+                          setErr(e instanceof Error ? e.message : 'Failed to remove passkey.');
+                        }
                       }}
                     >
                       Remove
@@ -241,13 +278,35 @@ export default function SecuritySettingsTab({ apiFetch, currentUser, onProfileUp
 
         <div style={{ marginTop: 14 }}>
           {totpEnabled ? (
-            <button type="button" className="btn btn-secondary" onClick={handleDisable2fa}>
-              Disable 2FA
-            </button>
+            <div className="inline-controls">
+              <input
+                type="password"
+                value={twoFaCurrentPassword}
+                onChange={(e) => setTwoFaCurrentPassword(e.target.value)}
+                placeholder="Current password"
+                autoComplete="current-password"
+                style={{ maxWidth: 220 }}
+                aria-label="Current password to disable 2FA"
+              />
+              <button type="button" className="btn btn-secondary" onClick={handleDisable2fa}>
+                Disable 2FA
+              </button>
+            </div>
           ) : !setupData ? (
-            <button type="button" className="btn" onClick={handleStart2fa}>
-              Set Up 2FA
-            </button>
+            <div className="inline-controls">
+              <input
+                type="password"
+                value={twoFaCurrentPassword}
+                onChange={(e) => setTwoFaCurrentPassword(e.target.value)}
+                placeholder="Current password"
+                autoComplete="current-password"
+                style={{ maxWidth: 220 }}
+                aria-label="Current password to set up 2FA"
+              />
+              <button type="button" className="btn" onClick={handleStart2fa}>
+                Set Up 2FA
+              </button>
+            </div>
           ) : (
             <form onSubmit={handleEnable2fa} className="indicator-box">
               <p style={{ marginTop: 0 }}>
@@ -293,16 +352,21 @@ export default function SecuritySettingsTab({ apiFetch, currentUser, onProfileUp
           <input
             type="password"
             required
+            autoComplete="current-password"
+            placeholder="Current password"
+            value={pwCurrentPassword}
+            onChange={(e) => setPwCurrentPassword(e.target.value)}
+            style={{ maxWidth: 220 }}
+          />
+          <input
+            type="password"
+            required
             minLength={12}
+            autoComplete="new-password"
             placeholder="New password (min 12 characters)"
             value={newPassword}
             onChange={(e) => setNewPassword(e.target.value)}
-            style={{
-              maxWidth: 280,
-              padding: '8px 10px',
-              border: '1px solid var(--border)',
-              borderRadius: 6
-            }}
+            style={{ maxWidth: 260 }}
           />
           <button type="submit" className="btn btn-secondary">
             Update Password
