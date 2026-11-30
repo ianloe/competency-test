@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
 import PDFDocument from 'pdfkit';
 import { NON_PUNITIVE_NOTICE } from '@competency/shared';
 import { getPool } from '../db/pool.js';
@@ -9,10 +10,22 @@ import { recordAudit } from '../audit.js';
 import { buildIndividualReportData } from './reports.js';
 import { buildOrgDashboardData } from './dashboards.js';
 
+const ExportBodySchema = z.object({ format: z.enum(['pdf', 'csv']).default('pdf') }).strict();
+const UuidParamSchema = z.string().uuid();
+
 function getExportDir(): string {
   const dir = process.env.EXPORT_STORAGE_DIR || path.resolve(process.cwd(), 'data/exports');
   fs.mkdirSync(dir, { recursive: true });
-  return dir;
+  return path.resolve(dir);
+}
+
+function resolveContainedExportPath(filePath: string): string {
+  const baseDir = getExportDir();
+  const resolved = path.resolve(filePath);
+  if (!resolved.startsWith(baseDir + path.sep)) {
+    throw new Error('EXPORT_PATH_OUTSIDE_BASE');
+  }
+  return resolved;
 }
 
 function csvCell(val: unknown): string {
@@ -185,7 +198,14 @@ export async function registerExportRoutes(app: FastifyInstance): Promise<void> 
   app.post('/api/exports/individual/:assignmentId', async (request, reply) => {
     if (!requireAuth(request, reply)) return;
     const { assignmentId } = request.params as { assignmentId: string };
-    const { format = 'pdf' } = (request.body || {}) as { format?: 'pdf' | 'csv' };
+    if (!UuidParamSchema.safeParse(assignmentId).success) {
+      return reply.code(400).send({ error: 'Invalid assignmentId.' });
+    }
+    const parsedBody = ExportBodySchema.safeParse(request.body ?? {});
+    if (!parsedBody.success) {
+      return reply.code(400).send({ error: 'Invalid export format.' });
+    }
+    const { format } = parsedBody.data;
 
     const report = await buildIndividualReportData(assignmentId);
     if (!report) return reply.code(404).send({ error: 'Report not found.' });
@@ -206,7 +226,7 @@ export async function registerExportRoutes(app: FastifyInstance): Promise<void> 
     );
     const jobId = jobRes.rows[0].id;
     const filename = `individual-report-${jobId}.${format}`;
-    const filePath = path.join(getExportDir(), filename);
+    const filePath = resolveContainedExportPath(path.join(getExportDir(), filename));
 
     if (format === 'csv') {
       const lines = [
@@ -446,7 +466,11 @@ export async function registerExportRoutes(app: FastifyInstance): Promise<void> 
 
   app.post('/api/exports/org', async (request, reply) => {
     if (!requireAnyRole(['leadership', 'admin'], request, reply)) return;
-    const { format = 'pdf' } = (request.body || {}) as { format?: 'pdf' | 'csv' };
+    const parsedBody = ExportBodySchema.safeParse(request.body ?? {});
+    if (!parsedBody.success) {
+      return reply.code(400).send({ error: 'Invalid export format.' });
+    }
+    const { format } = parsedBody.data;
     const org = await buildOrgDashboardData();
     const user = request.currentUser!;
     const pool = getPool();
@@ -458,7 +482,7 @@ export async function registerExportRoutes(app: FastifyInstance): Promise<void> 
     );
     const jobId = jobRes.rows[0].id;
     const filename = `org-competency-summary-${jobId}.${format}`;
-    const filePath = path.join(getExportDir(), filename);
+    const filePath = resolveContainedExportPath(path.join(getExportDir(), filename));
 
     if (format === 'csv') {
       const lines = [
@@ -577,6 +601,9 @@ export async function registerExportRoutes(app: FastifyInstance): Promise<void> 
   app.get('/api/exports/:id/download', async (request, reply) => {
     if (!requireAuth(request, reply)) return;
     const { id } = request.params as { id: string };
+    if (!UuidParamSchema.safeParse(id).success) {
+      return reply.code(400).send({ error: 'Invalid export job ID.' });
+    }
     const pool = getPool();
     const res = await pool.query<{ requested_by: string; file_path: string | null; status: string }>(
       'SELECT requested_by, file_path, status FROM export_jobs WHERE id = $1',
@@ -588,13 +615,22 @@ export async function registerExportRoutes(app: FastifyInstance): Promise<void> 
     if (job.requested_by !== request.currentUser!.id && !isAdmin) {
       return reply.code(403).send({ error: 'Access denied.' });
     }
-    if (!job.file_path || !fs.existsSync(job.file_path)) {
+    if (!job.file_path) {
+      return reply.code(404).send({ error: 'Export file unavailable.' });
+    }
+    let containedPath: string;
+    try {
+      containedPath = resolveContainedExportPath(job.file_path);
+    } catch {
+      return reply.code(403).send({ error: 'Access denied.' });
+    }
+    if (!fs.existsSync(containedPath)) {
       return reply.code(404).send({ error: 'Export file unavailable.' });
     }
 
-    const ext = path.extname(job.file_path).toLowerCase();
+    const ext = path.extname(containedPath).toLowerCase();
     reply.header('Content-Type', ext === '.pdf' ? 'application/pdf' : 'text/csv; charset=utf-8');
-    reply.header('Content-Disposition', `attachment; filename="${path.basename(job.file_path)}"`);
-    return fs.createReadStream(job.file_path);
+    reply.header('Content-Disposition', `attachment; filename="${path.basename(containedPath)}"`);
+    return fs.createReadStream(containedPath);
   });
 }
