@@ -18,15 +18,17 @@ export function applySmallGroupSuppression<T extends Record<string, unknown>>(
 export async function buildOrgDashboardData() {
   const pool = getPool();
 
-  // 1. Gaps by department function (n < 5 suppressed)
+  // 1. Gaps by department function (suppressed when fewer than 5 respondents)
   const fnRes = await pool.query<{
     department_function: string;
     headcount: string;
+    respondents: string;
     avg_level: string | null;
     avg_target: string | null;
   }>(
     `SELECT u.department_function,
             COUNT(DISTINCT a.user_id)::text AS headcount,
+            COUNT(DISTINCT CASE WHEN ctr.id IS NOT NULL THEN a.user_id END)::text AS respondents,
             AVG(ctr.assessed_level)::text AS avg_level,
             AVG(COALESCE(rct.target_level, 2))::text AS avg_target
      FROM assessment_assignments a
@@ -44,26 +46,36 @@ export async function buildOrgDashboardData() {
 
   const byFunction = fnRes.rows.map((r) => {
     const hc = Number(r.headcount);
+    const respCount = Number(r.respondents);
     const avgLvl = r.avg_level !== null ? Math.round(Number(r.avg_level) * 100) / 100 : null;
     const avgTgt = r.avg_target !== null ? Math.round(Number(r.avg_target) * 100) / 100 : null;
     const gap = avgLvl !== null && avgTgt !== null ? Math.round((avgTgt - avgLvl) * 100) / 100 : null;
+    const supp = applySmallGroupSuppression(respCount, {
+      avgAssessedLevel: avgLvl,
+      avgTargetLevel: avgTgt,
+      avgGap: gap
+    });
     return {
       functionName: r.department_function,
-      ...applySmallGroupSuppression(hc, { avgAssessedLevel: avgLvl, avgTargetLevel: avgTgt, avgGap: gap })
+      headcount: hc,
+      suppressed: supp.suppressed,
+      metrics: supp.metrics
     };
   });
 
-  // 2. Gaps by Role (n < 5 suppressed)
+  // 2. Gaps by Role (suppressed when fewer than 5 respondents)
   const roleRes = await pool.query<{
     role_id: string;
     role_name: string;
     is_critical: boolean;
     headcount: string;
+    respondents: string;
     avg_level: string | null;
     avg_target: string | null;
   }>(
     `SELECT r.id AS role_id, r.name AS role_name, r.is_critical,
             COUNT(DISTINCT a.user_id)::text AS headcount,
+            COUNT(DISTINCT CASE WHEN ctr.id IS NOT NULL THEN a.user_id END)::text AS respondents,
             AVG(ctr.assessed_level)::text AS avg_level,
             AVG(COALESCE(rct.target_level, 2))::text AS avg_target
      FROM roles r
@@ -81,14 +93,22 @@ export async function buildOrgDashboardData() {
 
   const byRole = roleRes.rows.map((r) => {
     const hc = Number(r.headcount);
+    const respCount = Number(r.respondents);
     const avgLvl = r.avg_level !== null ? Math.round(Number(r.avg_level) * 100) / 100 : null;
     const avgTgt = r.avg_target !== null ? Math.round(Number(r.avg_target) * 100) / 100 : null;
     const gap = avgLvl !== null && avgTgt !== null ? Math.round((avgTgt - avgLvl) * 100) / 100 : null;
+    const supp = applySmallGroupSuppression(respCount, {
+      avgAssessedLevel: avgLvl,
+      avgTargetLevel: avgTgt,
+      avgGap: gap
+    });
     return {
       roleId: r.role_id,
       roleName: r.role_name,
       isCritical: r.is_critical,
-      ...applySmallGroupSuppression(hc, { avgAssessedLevel: avgLvl, avgTargetLevel: avgTgt, avgGap: gap })
+      headcount: hc,
+      suppressed: supp.suppressed,
+      metrics: supp.metrics
     };
   });
 
@@ -136,16 +156,18 @@ export async function buildOrgDashboardData() {
           : 'Only 1 active staff member assigned; single point of dependency risk.'
     }));
 
-  // 5. Trend across cycles
+  // 5. Trend across cycles (suppressed when fewer than 5 respondents)
   const trendRes = await pool.query<{
     cycle_id: string;
     cycle_name: string;
     starts_at: string;
     participants: string;
+    respondents: string;
     avg_level: string | null;
   }>(
     `SELECT c.id AS cycle_id, c.name AS cycle_name, c.starts_at,
             COUNT(DISTINCT a.user_id)::text AS participants,
+            COUNT(DISTINCT CASE WHEN ctr.id IS NOT NULL THEN a.user_id END)::text AS respondents,
             AVG(ctr.assessed_level)::text AS avg_level
      FROM assessment_cycles c
      LEFT JOIN assessment_assignments a ON a.cycle_id = c.id
@@ -156,13 +178,17 @@ export async function buildOrgDashboardData() {
 
   const cycleTrends = trendRes.rows.map((t) => {
     const hc = Number(t.participants);
+    const respCount = Number(t.respondents);
+    const supp = applySmallGroupSuppression(respCount, {
+      avgAssessedLevel: t.avg_level !== null ? Math.round(Number(t.avg_level) * 100) / 100 : null
+    });
     return {
       cycleId: t.cycle_id,
       cycleName: t.cycle_name,
       startsAt: t.starts_at,
-      ...applySmallGroupSuppression(hc, {
-        avgAssessedLevel: t.avg_level !== null ? Math.round(Number(t.avg_level) * 100) / 100 : null
-      })
+      headcount: hc,
+      suppressed: supp.suppressed,
+      metrics: supp.metrics
     };
   });
 
