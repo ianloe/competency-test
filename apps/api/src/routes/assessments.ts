@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { NON_PUNITIVE_NOTICE } from '@competency/shared';
@@ -14,7 +15,7 @@ import {
 function shuffleArray<T>(arr: T[]): T[] {
   const copy = [...arr];
   for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = crypto.randomInt(0, i + 1);
     [copy[i], copy[j]] = [copy[j], copy[i]];
   }
   return copy;
@@ -23,6 +24,7 @@ function shuffleArray<T>(arr: T[]): T[] {
 interface SessionQuestionEntry {
   questionId: string;
   optionOrder: string[];
+  optionAliases?: Record<string, string>;
 }
 
 const StartSessionSchema = z.object({
@@ -100,10 +102,32 @@ async function buildSanitizedSessionPayload(sessionId: string) {
       const q = qMap.get(entry.questionId);
       if (!q) return null;
       const optMap = new Map(q.options_json.map((o) => [o.id, o]));
+      const aliases = entry.optionAliases || {};
+      const realToAlias = new Map<string, string>();
+      for (const [alias, realId] of Object.entries(aliases)) {
+        realToAlias.set(realId, alias);
+      }
+
       const orderedOptions = entry.optionOrder
-        .map((oid) => optMap.get(oid))
+        .map((oid) => {
+          const realId = aliases[oid] ?? oid;
+          const opt = optMap.get(realId);
+          return opt ? { id: oid, text: opt.text } : undefined;
+        })
         .filter((o): o is { id: string; text: string } => Boolean(o));
+
       const saved = respMap.get(q.id);
+      let savedAnswer = saved?.selected_answer_json ?? null;
+      if (savedAnswer && Object.keys(aliases).length > 0) {
+        savedAnswer = {
+          ...(savedAnswer.optionIds
+            ? { optionIds: savedAnswer.optionIds.map((rid) => realToAlias.get(rid) ?? rid) }
+            : {}),
+          ...(savedAnswer.orderedIds
+            ? { orderedIds: savedAnswer.orderedIds.map((rid) => realToAlias.get(rid) ?? rid) }
+            : {})
+        };
+      }
 
       return {
         index: index + 1,
@@ -114,7 +138,7 @@ async function buildSanitizedSessionPayload(sessionId: string) {
         type: q.type,
         stem: q.stem,
         options: orderedOptions,
-        savedAnswer: saved?.selected_answer_json ?? null,
+        savedAnswer,
         writtenText: saved?.written_text ?? '',
         isFlagged: saved?.is_flagged ?? false
       };
@@ -456,10 +480,14 @@ export async function registerAssessmentRoutes(app: FastifyInstance): Promise<vo
       }
     }
 
-    // Resume existing session if already created
-    const existingSess = await pool.query<{ id: string; status: string }>(
-      `SELECT id, status FROM test_sessions
-       WHERE assignment_id = $1 AND tier = $2 AND role_id IS NOT DISTINCT FROM $3`,
+    // Resume existing session if already created (and has optionAliases)
+    const existingSess = await pool.query<{
+      id: string;
+      status: string;
+      question_order_json: SessionQuestionEntry[];
+    }>(
+      `SELECT id, status, question_order_json FROM test_sessions
+       WHERE assignment_id = $1 AND tier = $2 AND role_id IS NOT DISTINCT FROM $3 AND status != 'voided'`,
       [assignmentId, tier, tier === 'core' ? null : roleId]
     );
     if (existingSess.rows.length > 0) {
@@ -467,7 +495,14 @@ export async function registerAssessmentRoutes(app: FastifyInstance): Promise<vo
       if (s.status === 'submitted') {
         return reply.code(409).send({ error: 'This assessment section has already been submitted.' });
       }
-      return buildSanitizedSessionPayload(s.id);
+      const hasLegacyEntries = s.question_order_json.some(
+        (e) => e.optionOrder.length > 0 && !e.optionAliases
+      );
+      if (hasLegacyEntries) {
+        await pool.query(`UPDATE test_sessions SET status = 'voided' WHERE id = $1`, [s.id]);
+      } else {
+        return buildSanitizedSessionPayload(s.id);
+      }
     }
 
     // Select ONLY APPROVED questions
@@ -501,9 +536,18 @@ export async function registerAssessmentRoutes(app: FastifyInstance): Promise<vo
       }
 
       for (const q of [...l1.slice(0, 2), ...l2.slice(0, 2), ...l3.slice(0, 1)]) {
+        const shuffledRealIds = shuffleArray(q.options_json.map((o) => o.id));
+        const optionAliases: Record<string, string> = {};
+        const optionOrder: string[] = [];
+        for (const realId of shuffledRealIds) {
+          const alias = crypto.randomBytes(6).toString('hex');
+          optionAliases[alias] = realId;
+          optionOrder.push(alias);
+        }
         selectedEntries.push({
           questionId: q.id,
-          optionOrder: shuffleArray(q.options_json.map((o) => o.id))
+          optionOrder,
+          optionAliases
         });
       }
     }
@@ -612,9 +656,41 @@ export async function registerAssessmentRoutes(app: FastifyInstance): Promise<vo
     }
 
     const { questionId, selectedAnswer, writtenText, isFlagged } = parsed.data;
-    const isInSession = sess.question_order_json.some((e) => e.questionId === questionId);
-    if (!isInSession) {
+    const entry = sess.question_order_json.find((e) => e.questionId === questionId);
+    if (!entry) {
       return reply.code(400).send({ error: 'Question does not belong to this session.' });
+    }
+
+    let mappedAnswer = selectedAnswer ?? null;
+    if (selectedAnswer && (selectedAnswer.optionIds || selectedAnswer.orderedIds)) {
+      const aliases = entry.optionAliases;
+      if (!aliases) {
+        return reply.code(400).send({ error: 'Session options must be refreshed.' });
+      }
+      const mapIds = (ids: string[] | undefined): string[] | undefined => {
+        if (!ids) return undefined;
+        if (new Set(ids).size !== ids.length) {
+          throw new Error('DUPLICATE_ALIAS');
+        }
+        return ids.map((idAlias) => {
+          if (!Object.prototype.hasOwnProperty.call(aliases, idAlias)) {
+            throw new Error('UNKNOWN_ALIAS');
+          }
+          return aliases[idAlias];
+        });
+      };
+
+      try {
+        mappedAnswer = {
+          ...(selectedAnswer.optionIds ? { optionIds: mapIds(selectedAnswer.optionIds) } : {}),
+          ...(selectedAnswer.orderedIds ? { orderedIds: mapIds(selectedAnswer.orderedIds) } : {})
+        };
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : '';
+        return reply.code(400).send({
+          error: msg === 'DUPLICATE_ALIAS' ? 'Duplicate option ID submitted.' : 'Unknown option ID submitted.'
+        });
+      }
     }
 
     await pool.query(
@@ -631,7 +707,7 @@ export async function registerAssessmentRoutes(app: FastifyInstance): Promise<vo
       [
         id,
         questionId,
-        selectedAnswer ? JSON.stringify(selectedAnswer) : null,
+        mappedAnswer ? JSON.stringify(mappedAnswer) : null,
         writtenText ?? null,
         isFlagged ?? null,
         selectedAnswer !== undefined,

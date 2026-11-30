@@ -1,17 +1,13 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { getPool, closePool } from './pool.js';
 import { hashPassword } from '../services/authCrypto.js';
 import { loadConfig } from '../config.js';
 import { disableExampleOrgAccounts, ensureBootstrapAdmin } from './bootstrap.js';
 import { CORE_COMPETENCIES, VERTICAL_ROLES, DEV_USERS } from './seedData.js';
 import { DOMAIN_ROLES } from './seedDomainRoles.js';
-import { CORE_DRAFT_QUESTIONS } from './seedQuestionsCore.js';
-import { FDE_DRAFT_QUESTIONS } from './seedQuestionsFde.js';
-import { DATA_ENG_DRAFT_QUESTIONS } from './seedQuestionsDataEng.js';
-import { AI_PLATFORM_DRAFT_QUESTIONS } from './seedQuestionsAiPlatform.js';
-import { AI_GOV_DRAFT_QUESTIONS } from './seedQuestionsAiGov.js';
-import { BIGQUERY_DRAFT_QUESTIONS } from './seedQuestionsBigQuery.js';
-import { DATA_GOV_DRAFT_QUESTIONS } from './seedQuestionsDataGov.js';
-import { DOMAIN_DRAFT_QUESTIONS } from './seedQuestionsDomain.js';
+import type { SeedQuestion } from './seedQuestionTypes.js';
+import { SAMPLE_DRAFT_QUESTIONS } from './sampleQuestions.js';
 
 export async function runSeed(): Promise<void> {
   const config = loadConfig();
@@ -196,20 +192,29 @@ export async function runSeed(): Promise<void> {
       slug: string;
     }>('SELECT id, tier, role_id, slug FROM competencies');
 
-    const allDraftGroups = [
-      { label: 'Core', roleSlug: null, questions: CORE_DRAFT_QUESTIONS },
-      { label: 'FDE', roleSlug: 'forward-deployed-engineer', questions: FDE_DRAFT_QUESTIONS },
-      { label: 'Data Engineer', roleSlug: 'data-engineer', questions: DATA_ENG_DRAFT_QUESTIONS },
-      { label: 'AI Platform Engineer', roleSlug: 'ai-platform-engineer', questions: AI_PLATFORM_DRAFT_QUESTIONS },
-      { label: 'AI Governance', roleSlug: 'ai-governance', questions: AI_GOV_DRAFT_QUESTIONS },
-      { label: 'Data Lake Engineer (BigQuery)', roleSlug: 'data-lake-engineer-bigquery', questions: BIGQUERY_DRAFT_QUESTIONS },
-      { label: 'Data Governance', roleSlug: 'data-governance', questions: DATA_GOV_DRAFT_QUESTIONS },
-      ...DOMAIN_ROLES.map((dr) => ({
-        label: dr.name,
-        roleSlug: dr.slug,
-        questions: DOMAIN_DRAFT_QUESTIONS.filter((q) => q.roleSlug === dr.slug)
-      }))
-    ];
+    interface DraftGroup {
+      label: string;
+      roleSlug: string | null;
+      questions: SeedQuestion[];
+    }
+    let allDraftGroups: DraftGroup[] = [];
+    if (config.QUESTION_BANK_DIR && fs.existsSync(config.QUESTION_BANK_DIR)) {
+      const files = fs
+        .readdirSync(config.QUESTION_BANK_DIR)
+        .filter((f) => f.endsWith('.json'))
+        .sort();
+      for (const file of files) {
+        const raw = fs.readFileSync(path.join(config.QUESTION_BANK_DIR, file), 'utf8');
+        const parsed = JSON.parse(raw) as DraftGroup;
+        if (Array.isArray(parsed.questions)) {
+          allDraftGroups.push(parsed);
+        }
+      }
+    } else {
+      allDraftGroups = [
+        { label: 'Sample Core', roleSlug: null, questions: SAMPLE_DRAFT_QUESTIONS }
+      ];
+    }
     const authorId = userIds['mei.ling@example.org'] ?? null;
 
     for (const grp of allDraftGroups) {
