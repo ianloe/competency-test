@@ -268,8 +268,8 @@ export default function UserAdminTab({ apiFetch, roles }: Props) {
               <input
                 id="u-temp-pw"
                 type="password"
-                minLength={8}
-                placeholder="Minimum 8 characters (user must change on first login)"
+                minLength={12}
+                placeholder="Minimum 12 characters (user must change on first login)"
                 value={tempPassword}
                 onChange={(e) => setTempPassword(e.target.value)}
               />
@@ -463,11 +463,11 @@ export default function UserAdminTab({ apiFetch, roles }: Props) {
                 </select>
               </div>
               <div>
-                <label htmlFor="eu-pw">Reset Password (optional, min 8 chars)</label>
+                <label htmlFor="eu-pw">Reset Password (optional, min 12 chars)</label>
                 <input
                   id="eu-pw"
                   type="password"
-                  minLength={8}
+                  minLength={12}
                   placeholder="Leave blank to keep current password"
                   value={editPassword}
                   onChange={(e) => setEditPassword(e.target.value)}

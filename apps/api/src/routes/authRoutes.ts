@@ -244,8 +244,8 @@ export async function registerAuthRoutes(app: FastifyInstance, config: AppConfig
     if (!reauth.ok) {
       return reply.code(reauth.status).send({ error: reauth.error });
     }
-    if (!newPassword || newPassword.length < 8) {
-      return reply.code(400).send({ error: 'New password must be at least 8 characters.' });
+    if (!newPassword || newPassword.length < 12) {
+      return reply.code(400).send({ error: 'New password must be at least 12 characters.' });
     }
     const pool = getPool();
     await pool.query(

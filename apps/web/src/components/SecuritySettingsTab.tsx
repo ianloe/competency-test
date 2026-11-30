@@ -293,8 +293,8 @@ export default function SecuritySettingsTab({ apiFetch, currentUser, onProfileUp
           <input
             type="password"
             required
-            minLength={8}
-            placeholder="New password (min 8 characters)"
+            minLength={12}
+            placeholder="New password (min 12 characters)"
             value={newPassword}
             onChange={(e) => setNewPassword(e.target.value)}
             style={{

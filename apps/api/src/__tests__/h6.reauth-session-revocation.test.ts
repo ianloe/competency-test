@@ -70,6 +70,15 @@ describe('H6: Re-authentication on security changes and session revocation', () 
     });
     expect(wrongPwChange.statusCode).toBe(401);
 
+    // New password shorter than 12 chars -> 400
+    const shortPwChange = await app.inject({
+      method: 'POST',
+      url: '/api/auth/change-password',
+      headers: { cookie },
+      payload: { currentPassword: 'CurrentPassword123!', newPassword: 'Short123!' }
+    });
+    expect(shortPwChange.statusCode).toBe(400);
+
     await app.close();
   });
 

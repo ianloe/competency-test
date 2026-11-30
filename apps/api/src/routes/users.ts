@@ -16,7 +16,7 @@ const CreateUserSchema = z.object({
   managerId: z.string().uuid().nullable().optional(),
   primaryRoleId: z.string().uuid().nullable().optional(),
   secondaryRoleId: z.string().uuid().nullable().optional(),
-  password: z.string().min(8).max(128).optional(),
+  password: z.string().min(12).max(128).optional(),
   accessRoles: z.array(AccessRoleEnum).min(1).default(['staff'])
 });
 
