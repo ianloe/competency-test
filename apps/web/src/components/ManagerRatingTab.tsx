@@ -22,6 +22,7 @@ export default function ManagerRatingTab({ apiFetch, onOpenReport }: Props) {
   const [values, setValues] = useState<Record<string, { rating: number; comment: string }>>({});
   const [statusMsg, setStatusMsg] = useState('');
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   const loadReports = useCallback(async () => {
     try {
@@ -66,6 +67,7 @@ export default function ManagerRatingTab({ apiFetch, onOpenReport }: Props) {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedId || !detail) return;
+    setSubmitting(true);
     try {
       setError('');
       setStatusMsg('');
@@ -83,6 +85,8 @@ export default function ManagerRatingTab({ apiFetch, onOpenReport }: Props) {
       await loadReports();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to submit manager ratings.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -167,10 +171,41 @@ export default function ManagerRatingTab({ apiFetch, onOpenReport }: Props) {
                     : 'Self-ratings are hidden until you submit your manager rating.'}
                 </p>
               </div>
-              <button type="submit" className="btn">
-                Submit Manager Ratings
+              <button type="submit" className="btn" disabled={submitting}>
+                {submitting ? 'Submitting...' : 'Submit Manager Ratings'}
               </button>
             </div>
+            {statusMsg && (
+              <div
+                role="status"
+                style={{
+                  marginTop: 12,
+                  padding: '10px 12px',
+                  borderRadius: 6,
+                  border: '1px solid #4ac26b',
+                  background: '#dafbe1',
+                  color: '#116329',
+                  fontWeight: 500
+                }}
+              >
+                {statusMsg}
+              </div>
+            )}
+            {error && (
+              <div
+                role="alert"
+                style={{
+                  marginTop: 12,
+                  padding: '10px 12px',
+                  borderRadius: 6,
+                  border: '1px solid #ff8182',
+                  background: '#ffebe9',
+                  color: '#82071e'
+                }}
+              >
+                {error}
+              </div>
+            )}
           </div>
 
           {detail.competencies.map((c: any) => {
@@ -226,6 +261,26 @@ export default function ManagerRatingTab({ apiFetch, onOpenReport }: Props) {
               </div>
             );
           })}
+
+          <div className="card">
+            <div className="card-header">
+              <div>
+                {statusMsg && (
+                  <span role="status" style={{ color: '#116329', fontWeight: 600 }}>
+                    {statusMsg}
+                  </span>
+                )}
+                {error && (
+                  <span role="alert" style={{ color: '#82071e', fontWeight: 600 }}>
+                    {error}
+                  </span>
+                )}
+              </div>
+              <button type="submit" className="btn" disabled={submitting}>
+                {submitting ? 'Submitting...' : 'Submit Manager Ratings'}
+              </button>
+            </div>
+          </div>
         </form>
       )}
     </section>
