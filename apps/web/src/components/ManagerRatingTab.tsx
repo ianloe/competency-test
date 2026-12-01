@@ -23,6 +23,7 @@ export default function ManagerRatingTab({ apiFetch, onOpenReport }: Props) {
   const [statusMsg, setStatusMsg] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [l4Notes, setL4Notes] = useState<Record<string, string>>({});
 
   const loadReports = useCallback(async () => {
     try {
@@ -87,6 +88,28 @@ export default function ManagerRatingTab({ apiFetch, onOpenReport }: Props) {
       setError(err instanceof Error ? err.message : 'Failed to submit manager ratings.');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleLevel4Decision = async (l4Id: string, decision: 'approved' | 'rejected') => {
+    if (!selectedId) return;
+    try {
+      setError('');
+      setStatusMsg('');
+      const res = await apiFetch(`/api/evaluations/level4/${l4Id}/approve`, {
+        method: 'POST',
+        body: JSON.stringify({ decision, notes: l4Notes[l4Id] || '' })
+      });
+      setStatusMsg(
+        res.status === 'approved'
+          ? 'Level 4 validation fully approved.'
+          : res.status === 'rejected'
+            ? 'Level 4 validation rejected.'
+            : 'Manager sign-off recorded. Awaiting SME Reviewer / Admin sign-off.'
+      );
+      await loadDetail(selectedId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to record Level 4 decision.');
     }
   };
 
@@ -211,6 +234,7 @@ export default function ManagerRatingTab({ apiFetch, onOpenReport }: Props) {
           {detail.competencies.map((c: any) => {
             const cur = values[c.id] || { rating: 0, comment: '' };
             const selfEntry = (detail.selfRatings || []).find((s: any) => s.competencyId === c.id);
+            const l4Req = (detail.level4Requests || []).find((l: any) => l.competencyId === c.id);
             return (
               <div key={c.id} className="card">
                 <div className="card-header">
@@ -243,6 +267,53 @@ export default function ManagerRatingTab({ apiFetch, onOpenReport }: Props) {
                   <div className="indicator-box" style={{ margin: '8px 0' }}>
                     <strong>Staff Self-Rating: Level {selfEntry.rating}</strong>
                     {selfEntry.evidenceNote ? ` - ${selfEntry.evidenceNote}` : ''}
+                  </div>
+                )}
+
+                {detail.managerSubmitted && l4Req && (
+                  <div className="indicator-box" style={{ margin: '8px 0', borderColor: '#bf8700' }}>
+                    <div className="inline-controls" style={{ justifyContent: 'space-between' }}>
+                      <strong>Level 4 Expert Validation Request</strong>
+                      <span className={`badge ${l4Req.status === 'approved' ? 'badge-approved' : l4Req.status === 'rejected' ? 'badge-critical' : 'badge-draft'}`}>
+                        {l4Req.status === 'approved'
+                          ? 'Approved'
+                          : l4Req.status === 'rejected'
+                            ? 'Rejected'
+                            : l4Req.managerApproved
+                              ? 'Manager Approved (Awaiting SME/Admin)'
+                              : 'Pending Manager Sign-off'}
+                      </span>
+                    </div>
+                    <p style={{ margin: '6px 0', whiteSpace: 'pre-wrap' }}>
+                      <strong>Evidence:</strong> {l4Req.evidenceSummary}
+                    </p>
+                    {l4Req.status === 'pending' && !l4Req.managerApproved && (
+                      <div style={{ marginTop: 8 }}>
+                        <input
+                          type="text"
+                          placeholder="Optional validation notes..."
+                          value={l4Notes[l4Req.id] || ''}
+                          onChange={(e) => setL4Notes((prev) => ({ ...prev, [l4Req.id]: e.target.value }))}
+                          style={{ marginBottom: 8 }}
+                        />
+                        <div className="inline-controls">
+                          <button
+                            type="button"
+                            className="btn"
+                            onClick={() => handleLevel4Decision(l4Req.id, 'approved')}
+                          >
+                            Approve L4 (Manager)
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            onClick={() => handleLevel4Decision(l4Req.id, 'rejected')}
+                          >
+                            Reject L4
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
 

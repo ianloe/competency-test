@@ -451,6 +451,60 @@ export async function registerRatingRoutes(app: FastifyInstance): Promise<void> 
     return { status: newStatus, managerApproved: Boolean(mgrAt), reviewerApproved: Boolean(revAt) };
   });
 
+  // SME Reviewer / Admin: Level 4 validation queue
+  app.get('/api/evaluations/level4', async (request, reply) => {
+    if (!requireAnyRole(['sme_reviewer', 'admin'], request, reply)) return;
+    const pool = getPool();
+    const res = await pool.query<{
+      id: string;
+      assignment_id: string;
+      competency_id: string;
+      competency_name: string;
+      role_name: string | null;
+      staff_name: string;
+      staff_email: string;
+      evidence_summary: string;
+      manager_approved_at: string | null;
+      reviewer_approved_at: string | null;
+      manager_id: string | null;
+      status: string;
+      decision_notes: string | null;
+    }>(
+      `SELECT l4.id, l4.assignment_id, l4.competency_id,
+              c.name AS competency_name, r.name AS role_name,
+              u.display_name AS staff_name, u.email AS staff_email,
+              l4.evidence_summary, l4.manager_approved_at, l4.reviewer_approved_at,
+              l4.manager_id, l4.status, l4.decision_notes
+       FROM level4_validations l4
+       JOIN assessment_assignments a ON a.id = l4.assignment_id
+       JOIN assessment_cycles cy ON cy.id = a.cycle_id
+       JOIN users u ON u.id = a.user_id
+       JOIN competencies c ON c.id = l4.competency_id
+       LEFT JOIN roles r ON r.id = c.role_id
+       WHERE a.user_id != $1 AND cy.status = 'open'
+       ORDER BY l4.status ASC, l4.created_at DESC`,
+      [request.currentUser!.id]
+    );
+
+    return {
+      items: res.rows.map((row) => ({
+        id: row.id,
+        assignmentId: row.assignment_id,
+        competencyId: row.competency_id,
+        competencyName: row.competency_name,
+        roleName: row.role_name,
+        staffName: row.staff_name,
+        staffEmail: row.staff_email,
+        evidenceSummary: row.evidence_summary,
+        managerApproved: Boolean(row.manager_approved_at),
+        reviewerApproved: Boolean(row.reviewer_approved_at),
+        signedByMeAsManager: row.manager_id === request.currentUser!.id,
+        status: row.status,
+        decisionNotes: row.decision_notes || ''
+      }))
+    };
+  });
+
   // SME Reviewer: written scenario marking queue
   app.get('/api/evaluations/written', async (request, reply) => {
     if (!requireAnyRole(['sme_reviewer', 'admin'], request, reply)) return;

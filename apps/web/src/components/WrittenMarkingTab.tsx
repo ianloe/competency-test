@@ -15,20 +15,42 @@ interface WrittenItem {
   status: string;
 }
 
+interface Level4Item {
+  id: string;
+  assignmentId: string;
+  competencyId: string;
+  competencyName: string;
+  roleName: string | null;
+  staffName: string;
+  staffEmail: string;
+  evidenceSummary: string;
+  managerApproved: boolean;
+  reviewerApproved: boolean;
+  signedByMeAsManager: boolean;
+  status: string;
+  decisionNotes: string;
+}
+
 interface Props {
   apiFetch: (url: string, options?: RequestInit) => Promise<any>;
 }
 
 export default function WrittenMarkingTab({ apiFetch }: Props) {
   const [items, setItems] = useState<WrittenItem[]>([]);
+  const [l4Items, setL4Items] = useState<Level4Item[]>([]);
+  const [l4Notes, setL4Notes] = useState<Record<string, string>>({});
   const [scores, setScores] = useState<Record<string, { score: number; comments: string }>>({});
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
 
   const load = useCallback(async () => {
     try {
-      const data = await apiFetch('/api/evaluations/written');
+      const [data, l4Data] = await Promise.all([
+        apiFetch('/api/evaluations/written'),
+        apiFetch('/api/evaluations/level4')
+      ]);
       setItems(data.items || []);
+      setL4Items(l4Data.items || []);
       const init: Record<string, { score: number; comments: string }> = {};
       for (const it of data.items || []) {
         init[it.responseId] = {
@@ -38,7 +60,7 @@ export default function WrittenMarkingTab({ apiFetch }: Props) {
       }
       setScores(init);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Failed to load written responses.');
+      setErr(e instanceof Error ? e.message : 'Failed to load evaluations.');
     }
   }, [apiFetch]);
 
@@ -59,6 +81,27 @@ export default function WrittenMarkingTab({ apiFetch }: Props) {
       await load();
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Failed to save score.');
+    }
+  };
+
+  const handleL4Decision = async (l4Id: string, decision: 'approved' | 'rejected') => {
+    try {
+      setMsg('');
+      setErr('');
+      const res = await apiFetch(`/api/evaluations/level4/${l4Id}/approve`, {
+        method: 'POST',
+        body: JSON.stringify({ decision, notes: l4Notes[l4Id] || '' })
+      });
+      setMsg(
+        res.status === 'approved'
+          ? 'Level 4 validation fully approved.'
+          : res.status === 'rejected'
+            ? 'Level 4 validation rejected.'
+            : 'SME/Admin sign-off recorded. Awaiting Direct Manager sign-off.'
+      );
+      await load();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Failed to record Level 4 decision.');
     }
   };
 
@@ -185,6 +228,76 @@ export default function WrittenMarkingTab({ apiFetch }: Props) {
             </div>
           );
         })
+      )}
+
+      <div className="card" style={{ marginTop: 20 }}>
+        <h2 style={{ margin: '0 0 4px 0' }}>Level 4 Expert Validations (SME / Admin Sign-Off)</h2>
+        <p style={{ margin: 0, color: 'var(--text-muted)' }}>
+          Level 4 requires both Direct Manager approval and independent SME Reviewer / Admin approval.
+        </p>
+      </div>
+
+      {l4Items.length === 0 ? (
+        <div className="card">No Level 4 validation requests in open cycles.</div>
+      ) : (
+        l4Items.map((l4) => (
+          <div key={l4.id} className="card">
+            <div className="card-header">
+              <div>
+                <strong>{l4.staffName}</strong> ({l4.staffEmail}){' '}
+                <span className="badge">{l4.roleName || 'Core'}</span>{' '}
+                <span className="badge">{l4.competencyName}</span>
+              </div>
+              <div className="inline-controls">
+                <span className={`badge ${l4.managerApproved ? 'badge-approved' : 'badge-draft'}`}>
+                  Manager: {l4.managerApproved ? 'Signed' : 'Pending'}
+                </span>
+                <span className={`badge ${l4.reviewerApproved ? 'badge-approved' : 'badge-draft'}`}>
+                  SME/Admin: {l4.reviewerApproved ? 'Signed' : 'Pending'}
+                </span>
+                <span className={`badge ${l4.status === 'approved' ? 'badge-approved' : l4.status === 'rejected' ? 'badge-critical' : 'badge-draft'}`}>
+                  {l4.status}
+                </span>
+              </div>
+            </div>
+            <div className="indicator-box" style={{ margin: '10px 0' }}>
+              <div className="indicator-level">Submitted Level 4 Evidence</div>
+              <div style={{ whiteSpace: 'pre-wrap' }}>{l4.evidenceSummary}</div>
+            </div>
+            {l4.status === 'pending' && !l4.reviewerApproved && !l4.signedByMeAsManager && (
+              <div>
+                <input
+                  type="text"
+                  placeholder="Optional reviewer decision notes..."
+                  value={l4Notes[l4.id] ?? l4.decisionNotes}
+                  onChange={(e) => setL4Notes((prev) => ({ ...prev, [l4.id]: e.target.value }))}
+                  style={{ marginBottom: 8 }}
+                />
+                <div className="inline-controls">
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => handleL4Decision(l4.id, 'approved')}
+                  >
+                    Approve L4 (SME / Admin)
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => handleL4Decision(l4.id, 'rejected')}
+                  >
+                    Reject L4
+                  </button>
+                </div>
+              </div>
+            )}
+            {l4.status === 'pending' && l4.signedByMeAsManager && (
+              <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+                You already signed off as Direct Manager. An independent SME Reviewer or Admin must provide the second sign-off.
+              </p>
+            )}
+          </div>
+        ))
       )}
     </section>
   );
