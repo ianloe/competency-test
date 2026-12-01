@@ -71,7 +71,12 @@ function drawNoticeBanner(doc: PDFKit.PDFDocument, text: string): void {
 
 function drawSpiderChart(
   doc: PDFKit.PDFDocument,
-  rows: { competencyName: string; targetLevel: number; effectiveAssessedLevel: number | null }[]
+  rows: {
+    competencyName: string;
+    targetLevel: number;
+    effectiveAssessedLevel: number | null;
+    managerRating: number | null;
+  }[]
 ): void {
   if (rows.length < 3) return;
 
@@ -103,6 +108,8 @@ function drawSpiderChart(
       else doc.lineTo(p.x, p.y);
     });
     doc.closePath().stroke();
+    const topPt = pointAt(0, lvl);
+    doc.font('Helvetica').fontSize(6.5).fillColor('#57606a').text(`L${lvl}`, topPt.x + 4, topPt.y - 4);
   }
 
   // Radial spokes + perimeter labels
@@ -153,20 +160,55 @@ function drawSpiderChart(
     doc.circle(p.x, p.y, 3).fill('#0f4c81');
   });
 
+  // Manager Rating polygon (dotted green + diamond markers)
+  const hasManagerRatings = rows.some((r) => r.managerRating !== null);
+  if (hasManagerRatings) {
+    doc.lineWidth(1.5).strokeColor('#1a7f37').dash(2, { space: 2 });
+    rows.forEach((r, i) => {
+      const p = pointAt(i, r.managerRating ?? 0);
+      if (i === 0) doc.moveTo(p.x, p.y);
+      else doc.lineTo(p.x, p.y);
+    });
+    doc.closePath().stroke();
+    doc.undash();
+
+    rows.forEach((r, i) => {
+      const p = pointAt(i, r.managerRating ?? 0);
+      doc
+        .moveTo(p.x, p.y - 3.5)
+        .lineTo(p.x + 3.5, p.y)
+        .lineTo(p.x, p.y + 3.5)
+        .lineTo(p.x - 3.5, p.y)
+        .closePath()
+        .fill('#1a7f37');
+    });
+  }
+
   doc.restore();
 
   // Legend
   const legendY = cy + radius + 34;
-  doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#0f4c81');
-  doc.text('Solid line + circles: Assessed Level', 48, legendY, {
-    width: (doc.page.width - 96) / 2,
-    align: 'right'
-  });
-  doc.fillColor('#9a6700');
-  doc.text('   |   Dashed line + squares: Target Level', 48 + (doc.page.width - 96) / 2, legendY, {
-    width: (doc.page.width - 96) / 2,
-    align: 'left'
-  });
+  const pageW = doc.page.width - 96;
+  if (hasManagerRatings) {
+    const colW = pageW / 3;
+    doc.font('Helvetica-Bold').fontSize(8).fillColor('#0f4c81');
+    doc.text('Solid + circles: Assessed', 48, legendY, { width: colW, align: 'center' });
+    doc.fillColor('#1a7f37');
+    doc.text('Dotted + diamonds: Manager', 48 + colW, legendY, { width: colW, align: 'center' });
+    doc.fillColor('#9a6700');
+    doc.text('Dashed + squares: Target', 48 + colW * 2, legendY, { width: colW, align: 'center' });
+  } else {
+    doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#0f4c81');
+    doc.text('Solid line + circles: Assessed Level', 48, legendY, {
+      width: pageW / 2,
+      align: 'right'
+    });
+    doc.fillColor('#9a6700');
+    doc.text('   |   Dashed line + squares: Target Level', 48 + pageW / 2, legendY, {
+      width: pageW / 2,
+      align: 'left'
+    });
+  }
 
   doc.y = legendY + 22;
 }
