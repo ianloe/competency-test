@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest';
 import { buildApp } from '../index.js';
 import { getPool } from '../db/pool.js';
+import { runSeed } from '../db/seed.js';
 import { setupTestDb, resetTestUsersAndData, createTestUser } from './helpers/testDb.js';
 
 describe('Admin user deletion and inactive user filtering', () => {
@@ -8,6 +9,7 @@ describe('Admin user deletion and inactive user filtering', () => {
 
   beforeAll(async () => {
     await setupTestDb();
+    await runSeed();
   });
 
   beforeEach(async () => {

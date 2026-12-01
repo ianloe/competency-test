@@ -359,7 +359,8 @@ export async function registerAssessmentRoutes(app: FastifyInstance): Promise<vo
       `SELECT ts.id, ts.assignment_id, ts.tier, ts.role_id, ts.status, ts.started_at, ts.expires_at, ts.submitted_at
        FROM test_sessions ts
        JOIN assessment_assignments a ON a.id = ts.assignment_id
-       WHERE a.user_id = $1`,
+       WHERE a.user_id = $1 AND ts.status != 'voided'
+       ORDER BY ts.started_at DESC`,
       [user.id]
     );
 

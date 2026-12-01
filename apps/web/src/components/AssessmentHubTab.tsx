@@ -136,12 +136,12 @@ export default function AssessmentHubTab({ apiFetch }: Props) {
       )}
 
       {hub?.assignments.map((a) => {
-        const coreSess = a.sessions.find((s) => s.tier === 'core');
+        const coreSess = a.sessions.find((s) => s.tier === 'core' && s.status !== 'voided');
         const primarySess = a.primaryRoleId
-          ? a.sessions.find((s) => s.tier === 'vertical' && s.roleId === a.primaryRoleId)
+          ? a.sessions.find((s) => s.tier === 'vertical' && s.roleId === a.primaryRoleId && s.status !== 'voided')
           : undefined;
         const secondarySess = a.secondaryRoleId
-          ? a.sessions.find((s) => s.tier === 'vertical' && s.roleId === a.secondaryRoleId)
+          ? a.sessions.find((s) => s.tier === 'vertical' && s.roleId === a.secondaryRoleId && s.status !== 'voided')
           : undefined;
 
         const renderSection = (

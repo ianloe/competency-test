@@ -467,7 +467,7 @@ export async function registerRatingRoutes(app: FastifyInstance): Promise<void> 
        JOIN questions q ON q.id = tr.question_id
        JOIN competencies c ON c.id = q.competency_id
        LEFT JOIN roles r ON r.id = q.role_id
-       WHERE a.user_id != $1
+       WHERE a.user_id != $1 AND ts.status != 'voided'
        ORDER BY we.status ASC, tr.updated_at DESC`,
       [request.currentUser!.id]
     );

@@ -117,7 +117,7 @@ export async function buildIndividualReportData(assignmentId: string) {
      JOIN questions q ON q.id = tr.question_id
      JOIN competencies c ON c.id = q.competency_id
      LEFT JOIN written_evaluations we ON we.response_id = tr.id
-     WHERE ts.assignment_id = $1 AND q.type = 'written_scenario'`,
+     WHERE ts.assignment_id = $1 AND q.type = 'written_scenario' AND ts.status != 'voided'`,
     [assignmentId]
   );
 
