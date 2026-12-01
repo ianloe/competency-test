@@ -161,13 +161,17 @@ export async function registerRatingRoutes(app: FastifyInstance): Promise<void> 
           [assignmentId, e.competencyId, e.rating, e.note]
         );
 
-        if (e.rating === 4 && e.level4Evidence && e.level4Evidence.trim()) {
+        if (e.rating === 4) {
+          const summary =
+            e.level4Evidence?.trim() ||
+            e.note?.trim() ||
+            'Self-assessed at Level 4 (pending evidence review)';
           await client.query(
             `INSERT INTO level4_validations (assignment_id, competency_id, evidence_summary, status)
              VALUES ($1, $2, $3, 'pending')
              ON CONFLICT (assignment_id, competency_id)
              DO UPDATE SET evidence_summary = EXCLUDED.evidence_summary`,
-            [assignmentId, e.competencyId, e.level4Evidence.trim()]
+            [assignmentId, e.competencyId, summary]
           );
         }
       }
@@ -482,7 +486,7 @@ export async function registerRatingRoutes(app: FastifyInstance): Promise<void> 
        JOIN competencies c ON c.id = l4.competency_id
        LEFT JOIN roles r ON r.id = c.role_id
        WHERE a.user_id != $1 AND cy.status = 'open'
-       ORDER BY l4.status ASC, l4.created_at DESC`,
+       ORDER BY l4.status ASC, u.display_name ASC, c.name ASC`,
       [request.currentUser!.id]
     );
 

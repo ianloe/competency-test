@@ -78,6 +78,14 @@ function RadarChart({ rows }: { rows: ReportRow[] }) {
     })
     .join(' ');
 
+  const hasManagerRatings = rows.some((r) => r.managerRating !== null);
+  const managerPoly = rows
+    .map((r, i) => {
+      const p = pointAt(i, r.managerRating ?? 0);
+      return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
+    })
+    .join(' ');
+
   return (
     <div style={{ overflowX: 'auto' }}>
       <svg
@@ -95,14 +103,24 @@ function RadarChart({ rows }: { rows: ReportRow[] }) {
               return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
             })
             .join(' ');
+          const topPt = pointAt(0, lvl);
           return (
-            <polygon
-              key={lvl}
-              points={pts}
-              fill="none"
-              stroke="#d0d7de"
-              strokeWidth={1}
-            />
+            <g key={lvl}>
+              <polygon
+                points={pts}
+                fill="none"
+                stroke="#d0d7de"
+                strokeWidth={1}
+              />
+              <text
+                x={topPt.x + 6}
+                y={topPt.y + 2}
+                fontSize="9"
+                fill="#57606a"
+              >
+                L{lvl}
+              </text>
+            </g>
           );
         })}
 
@@ -168,7 +186,43 @@ function RadarChart({ rows }: { rows: ReportRow[] }) {
             />
           );
         })}
+
+        {/* Manager Rating polygon: green dotted line + diamond markers */}
+        {hasManagerRatings && (
+          <>
+            <polygon
+              points={managerPoly}
+              fill="rgba(26, 127, 55, 0.08)"
+              stroke="#1a7f37"
+              strokeWidth={2}
+              strokeDasharray="3 3"
+            />
+            {rows.map((r, i) => {
+              const p = pointAt(i, r.managerRating ?? 0);
+              return (
+                <polygon
+                  key={`m-${r.competencyId}`}
+                  points={`${p.x},${p.y - 5} ${p.x + 5},${p.y} ${p.x},${p.y + 5} ${p.x - 5},${p.y}`}
+                  fill="#1a7f37"
+                />
+              );
+            })}
+          </>
+        )}
       </svg>
+      <div className="inline-controls" style={{ justifyContent: 'center', marginTop: 8, fontSize: '0.85rem' }}>
+        <span className="badge" style={{ borderColor: '#0f4c81', color: '#0f4c81' }}>
+          ● Effective Assessed (L0-L4)
+        </span>
+        {hasManagerRatings && (
+          <span className="badge" style={{ borderColor: '#1a7f37', color: '#1a7f37' }}>
+            ◆ Manager Rating (L0-L4)
+          </span>
+        )}
+        <span className="badge" style={{ borderColor: '#735c0f', color: '#735c0f' }}>
+          ■ Target Level (Dashed)
+        </span>
+      </div>
       <div style={{ textAlign: 'center', fontSize: '0.85rem', marginTop: 6 }}>
         <span style={{ marginRight: 16 }}>
           <strong>Solid line + circles:</strong> Assessed Level
